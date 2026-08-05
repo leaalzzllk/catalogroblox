@@ -1,0 +1,170 @@
+'use strict';
+
+/**
+ * Mapeamentos baseados na documentacao oficial da Marketplace API do Roblox:
+ * https://create.roblox.com/docs/projects/assets/api (Creator Store queries)
+ *
+ * Endpoint oficial de busca:
+ *   GET https://catalog.roblox.com/v1/search/items/details
+ *
+ * Endpoint oficial de thumbnails:
+ *   GET https://thumbnails.roblox.com/v1/assets
+ *   GET https://thumbnails.roblox.com/v1/bundles/icons
+ */
+
+// Category (parametro "Category" da Marketplace API)
+const CATEGORY = {
+  featured: 0,
+  all: 1,
+  collectibles: 2,
+  clothing: 3,
+  bodyparts: 4,
+  gear: 5,
+  accessories: 11,
+  avataranimations: 12,
+  communitycreations: 13,
+};
+
+// Subcategory (parametro "Subcategory" da Marketplace API)
+const SUBCATEGORY = {
+  featured: 0,
+  all: 1,
+  collectibles: 2,
+  clothing: 3,
+  bodyparts: 4,
+  gear: 5,
+  hats: 9,
+  faces: 10,
+  shirts: 12,
+  tshirts: 13,
+  pants: 14,
+  heads: 15,
+  accessories: 19,
+  hairaccessories: 20,
+  faceaccessories: 21,
+  neckaccessories: 22,
+  shoulderaccessories: 23,
+  frontaccessories: 24,
+  backaccessories: 25,
+  waistaccessories: 26,
+  avataranimations: 27,
+  bundles: 37,
+  animationbundles: 38,
+  emoteanimations: 39,
+  communitycreations: 40,
+  melee: 41,
+  ranged: 42,
+  explosive: 43,
+  powerup: 44,
+  navigation: 45,
+  musical: 46,
+  social: 47,
+  building: 48,
+  transport: 49,
+  headaccessories: 54,
+  classictshirts: 55,
+  classicshirts: 56,
+  classicpants: 57,
+  tshirtaccessories: 58,
+  shirtaccessories: 59,
+  pantsaccessories: 60,
+  jacketaccessories: 61,
+  sweateraccessories: 62,
+  shortsaccessories: 63,
+  shoesbundles: 64,
+  dressskirtaccessories: 65,
+  dynamicheads: 66,
+};
+
+// Atalhos amigaveis expostos pela nossa API em GET /catalog/:type
+// Cada atalho aponta para uma Subcategory oficial do Roblox.
+const CATALOG_TYPE_SHORTCUTS = {
+  hats: { subcategory: SUBCATEGORY.hats, category: CATEGORY.clothing },
+  hair: { subcategory: SUBCATEGORY.hairaccessories, category: CATEGORY.accessories },
+  faces: { subcategory: SUBCATEGORY.faces, category: CATEGORY.bodyparts },
+  accessories: { subcategory: SUBCATEGORY.accessories, category: CATEGORY.accessories },
+  shirts: { subcategory: SUBCATEGORY.shirts, category: CATEGORY.clothing },
+  tshirts: { subcategory: SUBCATEGORY.tshirts, category: CATEGORY.clothing },
+  pants: { subcategory: SUBCATEGORY.pants, category: CATEGORY.clothing },
+  bundles: { subcategory: SUBCATEGORY.bundles, category: CATEGORY.collectibles },
+  animations: { subcategory: SUBCATEGORY.avataranimations, category: CATEGORY.avataranimations },
+  emotes: { subcategory: SUBCATEGORY.emoteanimations, category: CATEGORY.avataranimations },
+  headaccessories: { subcategory: SUBCATEGORY.headaccessories, category: CATEGORY.accessories },
+  neckaccessories: { subcategory: SUBCATEGORY.neckaccessories, category: CATEGORY.accessories },
+  shoulderaccessories: { subcategory: SUBCATEGORY.shoulderaccessories, category: CATEGORY.accessories },
+  waistaccessories: { subcategory: SUBCATEGORY.waistaccessories, category: CATEGORY.accessories },
+  backaccessories: { subcategory: SUBCATEGORY.backaccessories, category: CATEGORY.accessories },
+  frontaccessories: { subcategory: SUBCATEGORY.frontaccessories, category: CATEGORY.accessories },
+  faceaccessories: { subcategory: SUBCATEGORY.faceaccessories, category: CATEGORY.accessories },
+  gear: { subcategory: SUBCATEGORY.gear, category: CATEGORY.gear },
+};
+
+// SortType (parametro "SortType")
+const SORT_TYPE = {
+  relevance: 0,
+  favorited: 1,
+  sales: 2,
+  updated: 3,
+  priceasc: 4,
+  pricedesc: 5,
+};
+
+// SortAggregation (parametro "SortAggregation")
+const SORT_AGGREGATION = {
+  pastday: 1,
+  pastweek: 3,
+  pastmonth: 4,
+  alltime: 5,
+};
+
+// Valores de "Limit" aceitos oficialmente pela API (10, 28 ou 30)
+const VALID_LIMITS = [10, 28, 30];
+
+// assetType retornado pela API (para deixar a resposta mais legivel)
+const ASSET_TYPE_NAMES = {
+  2: 'TShirt',
+  8: 'Hat',
+  11: 'Shirt',
+  12: 'Pants',
+  17: 'Head',
+  18: 'Face',
+  19: 'Gear',
+  25: 'Arms',
+  26: 'Legs',
+  27: 'Torso',
+  28: 'RightArm',
+  29: 'LeftArm',
+  30: 'LeftLeg',
+  31: 'RightLeg',
+  41: 'HairAccessory',
+  42: 'FaceAccessory',
+  43: 'NeckAccessory',
+  44: 'ShoulderAccessory',
+  45: 'FrontAccessory',
+  46: 'BackAccessory',
+  47: 'WaistAccessory',
+  48: 'ClimbAnimation',
+  49: 'DeathAnimation',
+  50: 'FallAnimation',
+  51: 'IdleAnimation',
+  52: 'JumpAnimation',
+  53: 'RunAnimation',
+  54: 'SwimAnimation',
+  55: 'WalkAnimation',
+  56: 'PoseAnimation',
+  61: 'EmoteAnimation',
+};
+
+module.exports = {
+  CATEGORY,
+  SUBCATEGORY,
+  CATALOG_TYPE_SHORTCUTS,
+  SORT_TYPE,
+  SORT_AGGREGATION,
+  VALID_LIMITS,
+  ASSET_TYPE_NAMES,
+  ROBLOX_HOSTS: {
+    catalog: 'https://catalog.roblox.com',
+    thumbnails: 'https://thumbnails.roblox.com',
+  },
+};

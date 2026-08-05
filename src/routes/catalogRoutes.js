@@ -1,0 +1,18 @@
+'use strict';
+
+const express = require('express');
+const catalogController = require('../controllers/catalogController');
+
+const router = express.Router();
+
+// GET /catalog/types  (deve vir antes de /catalog/:type)
+router.get('/types', catalogController.listCatalogTypes);
+
+// GET /catalog?keyword=&category=&subcategory=&cursor=&limit=&sortType=&sortAggregation=...
+router.get('/', catalogController.searchCatalog);
+
+// GET /catalog/hats | /catalog/hair | /catalog/faces | /catalog/shirts | /catalog/pants
+// /catalog/bundles | /catalog/animations | /catalog/emotes | /catalog/accessories | ...
+router.get('/:type', catalogController.searchCatalogByType);
+
+module.exports = router;
