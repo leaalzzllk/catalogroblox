@@ -10,7 +10,6 @@ const http = axios.create({
   timeout: TIMEOUT,
   headers: {
     Accept: 'application/json',
-    'Content-Type': 'application/json',
   },
 });
 

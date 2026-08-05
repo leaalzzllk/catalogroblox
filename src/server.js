@@ -9,6 +9,7 @@ const morgan = require('morgan');
 const catalogRoutes = require('./routes/catalogRoutes');
 const itemRoutes = require('./routes/itemRoutes');
 const thumbnailRoutes = require('./routes/thumbnailRoutes');
+const catalogController = require('./controllers/catalogController');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const cacheService = require('./services/cacheService');
 
@@ -25,6 +26,7 @@ app.get('/', (req, res) => {
     description: 'Proxy REST para o catalogo oficial do Roblox (catalog.roblox.com e thumbnails.roblox.com)',
     endpoints: {
       'GET /catalog': 'Busca livre no catalogo (keyword, category, subcategory, cursor, limit, sortType...)',
+      'GET /catalog/search': 'Busca livre no catalogo (é o mesmo que /catalog)',
       'GET /catalog/types': 'Lista os atalhos de categoria disponiveis',
       'GET /catalog/:type': 'Atalho por tipo: hats, hair, faces, shirts, pants, accessories, bundles, animations, emotes...',
       'GET /item/:id': 'Detalhes de um item (Asset ou Bundle): nome, preco, criador, descricao, tipo, thumbnail',
@@ -39,6 +41,8 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', uptimeSeconds: process.uptime(), cache: cacheService.stats() });
 });
 
+app.get('/catalog', catalogController.searchCatalog);
+app.get('/catalog/search', catalogController.searchCatalog);
 app.use('/catalog', catalogRoutes);
 app.use('/item', itemRoutes);
 app.use('/thumbnail', thumbnailRoutes);

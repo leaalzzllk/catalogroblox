@@ -68,13 +68,21 @@ async function attachThumbnails(items, thumbSize) {
   const thumbByBundle = new Map();
 
   if (assetIds.length > 0) {
-    const { data } = await robloxService.getAssetThumbnails({ assetIds, size: thumbSize });
-    (data.data || []).forEach((t) => thumbByAsset.set(t.targetId, t));
+    try {
+      const { data } = await robloxService.getAssetThumbnails({ assetIds, size: thumbSize });
+      (data.data || []).forEach((t) => thumbByAsset.set(t.targetId, t));
+    } catch (err) {
+      console.warn('[WARN] getAssetThumbnails failed, continuing without asset thumbnails:', err.message);
+    }
   }
 
   if (bundleIds.length > 0) {
-    const { data } = await robloxService.getBundleThumbnails({ bundleIds, size: thumbSize });
-    (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
+    try {
+      const { data } = await robloxService.getBundleThumbnails({ bundleIds, size: thumbSize });
+      (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
+    } catch (err) {
+      console.warn('[WARN] getBundleThumbnails failed, continuing without bundle thumbnails:', err.message);
+    }
   }
 
   return items.map((item) => {

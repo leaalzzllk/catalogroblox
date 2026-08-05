@@ -10,6 +10,7 @@ router.get('/types', catalogController.listCatalogTypes);
 
 // GET /catalog?keyword=&category=&subcategory=&cursor=&limit=&sortType=&sortAggregation=...
 router.get('/', catalogController.searchCatalog);
+router.get('/search', catalogController.searchCatalog);
 
 // GET /catalog/hats | /catalog/hair | /catalog/faces | /catalog/shirts | /catalog/pants
 // /catalog/bundles | /catalog/animations | /catalog/emotes | /catalog/accessories | ...
