@@ -90,7 +90,20 @@ async function attachThumbnails(items, thumbSize) {
       const { data } = await robloxService.getBundleThumbnails({ bundleIds, size: thumbSize });
       (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
     } catch (err) {
-      console.warn('[WARN] getBundleThumbnails failed, continuing without bundle thumbnails:', err.message);
+      const isNotFound = err.status === 404 || String(err.message).toLowerCase().includes('not found');
+      if (isNotFound) {
+        console.warn('[WARN] getBundleThumbnails returned 404; continuing without bundle thumbnails.');
+      } else {
+        console.warn('[WARN] getBundleThumbnails failed, continuing without bundle thumbnails:', err.message);
+      }
+
+      try {
+        const { data } = await robloxService.getAssetThumbnails({ assetIds: bundleIds, size: thumbSize });
+        (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
+        console.warn('[WARN] Fallback: used asset thumbnails for bundle IDs.');
+      } catch (fallbackErr) {
+        // do nothing; leave bundle thumbnails empty
+      }
     }
   }
 
