@@ -97,6 +97,7 @@ roblox-catalog-proxy/
 
 ### `GET /catalog`
 Busca livre no catálogo (equivalente direto ao `v1/search/items/details`).
+Por padrão, quando `maxPages` não é informado, ele busca 2 páginas e retorna até 50 itens em uma lista única.
 
 Query params:
 
@@ -107,11 +108,17 @@ Query params:
 | `subcategory` | Código numérico de `Subcategory` |
 | `creatorTargetId` / `creatorType` / `creatorName` | Filtrar por criador |
 | `minPrice` / `maxPrice` | Faixa de preço em Robux |
+| `paid` | `true` ou `1` para forçar itens pagos |
+| `free` | `true` ou `1` para forçar itens grátis |
+| `categoryName` | Nome amigável de categoria, por exemplo `accessories`, `clothing`, `avataranimations` |
+| `subcategoryName` | Nome amigável de subcategoria, por exemplo `hats`, `faces`, `shirts`, `hairaccessories` |
 | `sortType` | `relevance` \| `favorited` \| `sales` \| `updated` \| `priceAsc` \| `priceDesc` (ou o número direto) |
 | `sortAggregation` | `pastDay` \| `pastWeek` \| `pastMonth` \| `allTime` (ou o número direto) |
 | `limit` | 10, 28 ou 30 |
 | `cursor` | Cursor de paginação (`nextPageCursor`/`previousPageCursor` da resposta anterior) |
 | `thumbSize` | Tamanho da miniatura anexada a cada item (padrão `420x420`) |
+| `maxPages` | Quantas páginas seguir automaticamente (padrão `2` no `/catalog`, retorna até 50 itens; `0` para apenas a primeira página) |
+| `flat` | `true` ou `1` para retornar uma lista única de itens em vez de páginas |
 
 Exemplo:
 
@@ -127,6 +134,14 @@ curl "http://localhost:3000/catalog?keyword=ninja&cursor=2_1_c541d05046b5c1c78a5
 
 ### `GET /catalog/types`
 Lista os atalhos de categoria disponíveis para `/catalog/:type`.
+
+### `GET /catalog/filters`
+Retorna as categorias e subcategorias disponíveis para uso direto na API.
+Use `categoryName` e `subcategoryName` para filtrar como no Roblox, sem precisar decor o número.
+
+### `GET /catalog/pages`
+Busca várias páginas do catálogo de uma só vez usando `nextPageCursor` internamente.
+Parâmetros adicionais: `maxPages` (quantas páginas buscar, padrão `5`) e `thumbSize`.
 
 ### `GET /catalog/:type`
 Atalhos prontos para as categorias pedidas, cada um mapeado para a `Subcategory`/`Category` oficial correspondente:

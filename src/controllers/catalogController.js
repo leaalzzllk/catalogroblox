@@ -2,6 +2,8 @@
 
 const robloxService = require('../services/robloxService');
 const {
+  CATEGORY,
+  SUBCATEGORY,
   CATALOG_TYPE_SHORTCUTS,
   SORT_TYPE,
   SORT_AGGREGATION,
@@ -31,15 +33,22 @@ function resolveLimit(value) {
  * (GET https://catalog.roblox.com/v1/search/items/details)
  */
 function buildSearchParams(query, overrides = {}) {
+  const categoryValue = query.category !== undefined ? query.category : query.categoryName;
+  const subcategoryValue = query.subcategory !== undefined ? query.subcategory : query.subcategoryName;
+  const paid = query.paid === 'true' || query.paid === '1';
+  const free = query.free === 'true' || query.free === '1';
+  const explicitMinPrice = query.minPrice !== undefined ? Number(query.minPrice) : undefined;
+  const explicitMaxPrice = query.maxPrice !== undefined ? Number(query.maxPrice) : undefined;
+
   const params = {
     Keyword: query.keyword || query.q || undefined,
-    Category: query.category !== undefined ? Number(query.category) : undefined,
-    Subcategory: overrides.subcategory !== undefined ? overrides.subcategory : query.subcategory !== undefined ? Number(query.subcategory) : undefined,
+    Category: categoryValue !== undefined ? resolveEnum(CATEGORY, categoryValue, undefined) : undefined,
+    Subcategory: overrides.subcategory !== undefined ? overrides.subcategory : subcategoryValue !== undefined ? resolveEnum(SUBCATEGORY, subcategoryValue, undefined) : undefined,
     CreatorTargetId: query.creatorTargetId ? Number(query.creatorTargetId) : undefined,
     CreatorType: query.creatorType ? (Number.isNaN(Number(query.creatorType)) ? (query.creatorType.toLowerCase() === 'group' ? 2 : 1) : Number(query.creatorType)) : undefined,
     CreatorName: query.creatorName || undefined,
-    MinPrice: query.minPrice !== undefined ? Number(query.minPrice) : undefined,
-    MaxPrice: query.maxPrice !== undefined ? Number(query.maxPrice) : undefined,
+    MinPrice: explicitMinPrice !== undefined ? explicitMinPrice : paid && !free ? 1 : undefined,
+    MaxPrice: explicitMaxPrice !== undefined ? explicitMaxPrice : free && !paid ? 0 : undefined,
     SortType: resolveEnum(SORT_TYPE, query.sortType, SORT_TYPE.relevance),
     SortAggregation: resolveEnum(SORT_AGGREGATION, query.sortAggregation, SORT_AGGREGATION.alltime),
     Limit: resolveLimit(query.limit),
@@ -137,6 +146,66 @@ async function respondWithSearch(res, params, thumbSize) {
   });
 }
 
+async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null) {
+  const pages = [];
+  const allItems = [];
+  let cursor = params.Cursor || null;
+  let totalCount = 0;
+  let lastNextPageCursor = null;
+  let lastPreviousPageCursor = null;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const pageParams = { ...params };
+    if (cursor !== null) {
+      pageParams.Cursor = cursor;
+    } else {
+      delete pageParams.Cursor;
+    }
+
+    const { data: searchResult } = await robloxService.searchCatalog(pageParams);
+    const items = (searchResult.data || []).map(normalizeSearchItem);
+    const itemsWithThumbs = await attachThumbnails(items, thumbSize);
+
+    pages.push({
+      page: page + 1,
+      count: itemsWithThumbs.length,
+      nextPageCursor: searchResult.nextPageCursor || null,
+      previousPageCursor: searchResult.previousPageCursor || null,
+      items: itemsWithThumbs,
+    });
+
+    totalCount += itemsWithThumbs.length;
+    if (flat) {
+      allItems.push(...itemsWithThumbs);
+    }
+
+    lastNextPageCursor = searchResult.nextPageCursor || null;
+    lastPreviousPageCursor = searchResult.previousPageCursor || null;
+
+    if (!searchResult.nextPageCursor) {
+      break;
+    }
+    cursor = searchResult.nextPageCursor;
+  }
+
+  const response = {
+    keyword: params.Keyword || params.keyword || params.q || null,
+    totalCount: flat && desiredItemCount !== null ? Math.min(totalCount, desiredItemCount) : totalCount,
+    pages: pages.length,
+    maxPages,
+    nextPageCursor: lastNextPageCursor,
+    previousPageCursor: lastPreviousPageCursor,
+  };
+
+  if (flat) {
+    response.items = desiredItemCount !== null ? allItems.slice(0, desiredItemCount) : allItems;
+  } else {
+    response.results = pages;
+  }
+
+  res.json(response);
+}
+
 /**
  * GET /catalog
  * Busca livre no catalogo (equivalente a v1/search/items/details).
@@ -146,7 +215,37 @@ async function respondWithSearch(res, params, thumbSize) {
 async function searchCatalog(req, res, next) {
   try {
     const params = buildSearchParams(req.query);
+    const maxPages = req.query.maxPages !== undefined ? Number(req.query.maxPages) : 2;
+    const flat = req.query.flat === 'true' || req.query.flat === '1' || req.query.maxPages === undefined;
+    const desiredItemCount = req.query.maxPages === undefined ? 50 : null;
+
+    if (maxPages > 1) {
+      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount);
+      return;
+    }
+
     await respondWithSearch(res, params, req.query.thumbSize);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function searchCatalogPages(req, res, next) {
+  try {
+    const params = buildSearchParams(req.query);
+    const maxPages = Number(req.query.maxPages) || 5;
+    const flat = req.query.flat === 'true' || req.query.flat === '1';
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function searchCatalogAll(req, res, next) {
+  try {
+    const params = buildSearchParams(req.query);
+    const maxPages = Number(req.query.maxPages) || 10;
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true);
   } catch (err) {
     next(err);
   }
@@ -191,8 +290,23 @@ function listCatalogTypes(req, res) {
   });
 }
 
+function listCatalogFilters(req, res) {
+  res.json({
+    categories: Object.entries(CATEGORY).map(([name, id]) => ({ name, id })),
+    subcategories: Object.entries(SUBCATEGORY).map(([name, id]) => ({ name, id })),
+    shortcuts: Object.entries(CATALOG_TYPE_SHORTCUTS).map(([type, value]) => ({
+      type,
+      category: value.category,
+      subcategory: value.subcategory,
+    })),
+  });
+}
+
 module.exports = {
   searchCatalog,
   searchCatalogByType,
+  searchCatalogPages,
+  searchCatalogAll,
   listCatalogTypes,
+  listCatalogFilters,
 };
