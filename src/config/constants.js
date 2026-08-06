@@ -22,6 +22,7 @@ const CATEGORY = {
   gear: 5,
   accessories: 11,
   avataranimations: 12,
+  animations: 12,
   communitycreations: 13,
 };
 
@@ -48,6 +49,7 @@ const SUBCATEGORY = {
   backaccessories: 25,
   waistaccessories: 26,
   avataranimations: 27,
+  animations: 27,
   bundles: 37,
   animationbundles: 38,
   emoteanimations: 39,
@@ -78,16 +80,32 @@ const SUBCATEGORY = {
 
 // Atalhos amigaveis expostos pela nossa API em GET /catalog/:type
 // Cada atalho aponta para uma Subcategory oficial do Roblox.
+const SORT_TYPE = {
+  relevance: 0,
+  favorited: 1,
+  sales: 2,
+  updated: 3,
+  priceasc: 4,
+  pricedesc: 5,
+};
+
 const CATALOG_TYPE_SHORTCUTS = {
+  featured: { category: CATEGORY.featured },
   hats: { subcategory: SUBCATEGORY.hats, category: CATEGORY.clothing },
   hair: { subcategory: SUBCATEGORY.hairaccessories, category: CATEGORY.accessories },
+  cabelo: { subcategory: SUBCATEGORY.hairaccessories, category: CATEGORY.accessories },
   faces: { subcategory: SUBCATEGORY.faces, category: CATEGORY.bodyparts },
   accessories: { subcategory: SUBCATEGORY.accessories, category: CATEGORY.accessories },
+  acessorios: { subcategory: SUBCATEGORY.accessories, category: CATEGORY.accessories },
   shirts: { subcategory: SUBCATEGORY.shirts, category: CATEGORY.clothing },
   tshirts: { subcategory: SUBCATEGORY.tshirts, category: CATEGORY.clothing },
   pants: { subcategory: SUBCATEGORY.pants, category: CATEGORY.clothing },
+  roupa: { subcategory: SUBCATEGORY.clothing, category: CATEGORY.clothing },
+  clothing: { subcategory: SUBCATEGORY.clothing, category: CATEGORY.clothing },
   bundles: { subcategory: SUBCATEGORY.bundles, category: CATEGORY.collectibles },
   animations: { subcategory: SUBCATEGORY.avataranimations, category: CATEGORY.avataranimations },
+  animation: { subcategory: SUBCATEGORY.avataranimations, category: CATEGORY.avataranimations },
+  animationpacks: { subcategory: SUBCATEGORY.animationbundles, category: CATEGORY.avataranimations },
   emotes: { subcategory: SUBCATEGORY.emoteanimations, category: CATEGORY.avataranimations },
   headaccessories: { subcategory: SUBCATEGORY.headaccessories, category: CATEGORY.accessories },
   neckaccessories: { subcategory: SUBCATEGORY.neckaccessories, category: CATEGORY.accessories },
@@ -97,17 +115,68 @@ const CATALOG_TYPE_SHORTCUTS = {
   frontaccessories: { subcategory: SUBCATEGORY.frontaccessories, category: CATEGORY.accessories },
   faceaccessories: { subcategory: SUBCATEGORY.faceaccessories, category: CATEGORY.accessories },
   gear: { subcategory: SUBCATEGORY.gear, category: CATEGORY.gear },
+  favoritos: { category: CATEGORY.all, SortType: SORT_TYPE.favorited },
+  favorites: { category: CATEGORY.all, SortType: SORT_TYPE.favorited },
 };
 
-// SortType (parametro "SortType")
-const SORT_TYPE = {
-  relevance: 0,
-  favorited: 1,
-  sales: 2,
-  updated: 3,
-  priceasc: 4,
-  pricedesc: 5,
-};
+const CATALOG_UI_SECTIONS = [
+  {
+    id: 'featured',
+    title: 'Feiturado',
+    subtitle: 'Em alta',
+    type: 'featured',
+    icon: 'star',
+    route: '/catalog/featured',
+  },
+  {
+    id: 'cabelo',
+    title: 'Cabelo',
+    subtitle: 'Novo visual',
+    type: 'cabelo',
+    icon: 'hair',
+    route: '/catalog/cabelo',
+  },
+  {
+    id: 'roupa',
+    title: 'Roupa',
+    subtitle: 'Chapéus e looks',
+    type: 'roupa',
+    icon: 'tshirt',
+    route: '/catalog/roupa',
+  },
+  {
+    id: 'animationpacks',
+    title: 'Animação',
+    subtitle: 'Pacotes e poses',
+    type: 'animationpacks',
+    icon: 'animation',
+    route: '/catalog/animationpacks',
+  },
+  {
+    id: 'emotes',
+    title: 'Emotes',
+    subtitle: 'Poses e gestos',
+    type: 'emotes',
+    icon: 'dance',
+    route: '/catalog/emotes',
+  },
+  {
+    id: 'acessorios',
+    title: 'Acessórios',
+    subtitle: 'Brincos, colares e mais',
+    type: 'acessorios',
+    icon: 'accessory',
+    route: '/catalog/acessorios',
+  },
+  {
+    id: 'favorites',
+    title: 'Favoritos',
+    subtitle: 'Mais curtidos',
+    type: 'favorites',
+    icon: 'heart',
+    route: '/catalog/favorites',
+  },
+];
 
 // SortAggregation (parametro "SortAggregation")
 const SORT_AGGREGATION = {

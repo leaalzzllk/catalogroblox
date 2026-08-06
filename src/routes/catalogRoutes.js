@@ -7,6 +7,7 @@ const router = express.Router();
 
 // GET /catalog/types  (deve vir antes de /catalog/:type)
 router.get('/types', catalogController.listCatalogTypes);
+router.get('/sections', catalogController.listCatalogSections);
 
 // GET /catalog?keyword=&category=&subcategory=&cursor=&limit=&sortType=&sortAggregation=...
 router.get('/', catalogController.searchCatalog);

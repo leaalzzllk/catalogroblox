@@ -11,6 +11,13 @@ const {
   VALID_LIMITS,
 } = require('../config/constants');
 
+function getQueryParam(query, ...keys) {
+  for (const key of keys) {
+    if (query[key] !== undefined) return query[key];
+  }
+  return undefined;
+}
+
 /**
  * Converte um valor textual (ex.: "priceAsc") em seu codigo numerico oficial,
  * aceitando tambem numeros ja prontos vindos da query string.
@@ -22,41 +29,38 @@ function resolveEnum(map, value, fallback) {
   return map[key] !== undefined ? map[key] : fallback;
 }
 
-function resolveLimit(value) {
-  const n = Number(value);
-  if (VALID_LIMITS.includes(n)) return n;
-  return 30;
-}
-
 /**
  * Monta os parametros aceitos pela Marketplace API oficial
  * (GET https://catalog.roblox.com/v1/search/items/details)
  */
 function buildSearchParams(query, overrides = {}) {
-  const categoryValue = query.category !== undefined ? query.category : query.categoryName;
-  const subcategoryValue = query.subcategory !== undefined ? query.subcategory : query.subcategoryName;
-  const paid = query.paid === 'true' || query.paid === '1';
-  const free = query.free === 'true' || query.free === '1';
-  const explicitMinPrice = query.minPrice !== undefined ? Number(query.minPrice) : undefined;
-  const explicitMaxPrice = query.maxPrice !== undefined ? Number(query.maxPrice) : undefined;
+  const categoryValue = getQueryParam(query, 'category', 'Category', 'categoryName', 'categoryname');
+  const subcategoryValue = getQueryParam(query, 'subcategory', 'Subcategory', 'subcategoryName', 'subcategoryname');
+  const paid = getQueryParam(query, 'paid', 'Paid') === 'true' || getQueryParam(query, 'paid', 'Paid') === '1';
+  const free = getQueryParam(query, 'free', 'Free') === 'true' || getQueryParam(query, 'free', 'Free') === '1';
+  const explicitMinPrice = getQueryParam(query, 'minPrice', 'MinPrice') !== undefined ? Number(getQueryParam(query, 'minPrice', 'MinPrice')) : undefined;
+  const explicitMaxPrice = getQueryParam(query, 'maxPrice', 'MaxPrice') !== undefined ? Number(getQueryParam(query, 'maxPrice', 'MaxPrice')) : undefined;
 
   const params = {
-    Keyword: query.keyword || query.q || undefined,
+    Keyword: getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q'),
     Category: categoryValue !== undefined ? resolveEnum(CATEGORY, categoryValue, undefined) : undefined,
     Subcategory: overrides.subcategory !== undefined ? overrides.subcategory : subcategoryValue !== undefined ? resolveEnum(SUBCATEGORY, subcategoryValue, undefined) : undefined,
-    CreatorTargetId: query.creatorTargetId ? Number(query.creatorTargetId) : undefined,
-    CreatorType: query.creatorType ? (Number.isNaN(Number(query.creatorType)) ? (query.creatorType.toLowerCase() === 'group' ? 2 : 1) : Number(query.creatorType)) : undefined,
-    CreatorName: query.creatorName || undefined,
+    CreatorTargetId: getQueryParam(query, 'creatorTargetId', 'CreatorTargetId') ? Number(getQueryParam(query, 'creatorTargetId', 'CreatorTargetId')) : undefined,
+    CreatorType: getQueryParam(query, 'creatorType', 'CreatorType') ? (Number.isNaN(Number(getQueryParam(query, 'creatorType', 'CreatorType'))) ? (getQueryParam(query, 'creatorType', 'CreatorType').toLowerCase() === 'group' ? 2 : 1) : Number(getQueryParam(query, 'creatorType', 'CreatorType'))) : undefined,
+    CreatorName: getQueryParam(query, 'creatorName', 'CreatorName') || undefined,
     MinPrice: explicitMinPrice !== undefined ? explicitMinPrice : paid && !free ? 1 : undefined,
     MaxPrice: explicitMaxPrice !== undefined ? explicitMaxPrice : free && !paid ? 0 : undefined,
-    SortType: resolveEnum(SORT_TYPE, query.sortType, SORT_TYPE.relevance),
-    SortAggregation: resolveEnum(SORT_AGGREGATION, query.sortAggregation, SORT_AGGREGATION.alltime),
-    Limit: resolveLimit(query.limit),
-    Cursor: query.cursor || undefined,
+    SortType: overrides.SortType !== undefined ? overrides.SortType : resolveEnum(SORT_TYPE, getQueryParam(query, 'sortType', 'SortType'), SORT_TYPE.relevance),
+    SortAggregation: overrides.SortAggregation !== undefined ? overrides.SortAggregation : resolveEnum(SORT_AGGREGATION, getQueryParam(query, 'sortAggregation', 'SortAggregation'), SORT_AGGREGATION.alltime),
+    Limit: resolveLimit(getQueryParam(query, 'limit', 'Limit')),
+    Cursor: getQueryParam(query, 'cursor', 'Cursor'),
   };
 
   if (overrides.category !== undefined && params.Category === undefined) {
     params.Category = overrides.category;
+  }
+  if (overrides.subcategory !== undefined && params.Subcategory === undefined) {
+    params.Subcategory = overrides.subcategory;
   }
 
   // remove undefined para nao poluir a query string
@@ -303,6 +307,12 @@ function listCatalogTypes(req, res) {
   });
 }
 
+function listCatalogSections(req, res) {
+  res.json({
+    sections: CATALOG_UI_SECTIONS,
+  });
+}
+
 function listCatalogFilters(req, res) {
   res.json({
     categories: Object.entries(CATEGORY).map(([name, id]) => ({ name, id })),
@@ -312,6 +322,7 @@ function listCatalogFilters(req, res) {
       category: value.category,
       subcategory: value.subcategory,
     })),
+    sections: CATALOG_UI_SECTIONS,
   });
 }
 
@@ -321,5 +332,6 @@ module.exports = {
   searchCatalogPages,
   searchCatalogAll,
   listCatalogTypes,
+  listCatalogSections,
   listCatalogFilters,
 };

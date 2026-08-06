@@ -117,6 +117,8 @@ Query params:
 | `limit` | 10, 28 ou 30 |
 | `cursor` | Cursor de paginação (`nextPageCursor`/`previousPageCursor` da resposta anterior) |
 | `thumbSize` | Tamanho da miniatura anexada a cada item (padrão `420x420`) |
+
+> A API aceita também os nomes de parâmetro oficiais do Roblox, como `Keyword`, `Category`, `Subcategory`, `SortType`, `SortAggregation`, `MinPrice`, `MaxPrice`, `CreatorTargetId`, `CreatorType`, `CreatorName` e `Cursor`. Isso torna o proxy compatível com queries escritas no estilo do catálogo Roblox.
 | `maxPages` | Quantas páginas seguir automaticamente (padrão `2` no `/catalog`, retorna até 50 itens; `0` para apenas a primeira página) |
 | `flat` | `true` ou `1` para retornar uma lista única de itens em vez de páginas |
 
