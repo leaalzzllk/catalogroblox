@@ -39,6 +39,7 @@ function normalizeError(err, context) {
     const wrapped = new Error(`[${context}] ${message}`);
     wrapped.status = err.response.status;
     wrapped.robloxErrors = roblesErrors;
+    wrapped.retryAfter = err.response.headers ? err.response.headers['retry-after'] : undefined;
     return wrapped;
   }
   if (err.code === 'ECONNABORTED') {
@@ -49,6 +50,35 @@ function normalizeError(err, context) {
   const wrapped = new Error(`[${context}] ${err.message}`);
   wrapped.status = 502;
   return wrapped;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function requestWithRetry(requestFn, context, maxRetries = 3) {
+  let attempt = 0;
+
+  while (true) {
+    try {
+      return await requestFn();
+    } catch (err) {
+      const normalized = normalizeError(err, context);
+      const status = normalized.status;
+      attempt += 1;
+      const shouldRetry = status === 429 || status === 503 || status === 504;
+
+      if (!shouldRetry || attempt > maxRetries) {
+        throw normalized;
+      }
+
+      const baseDelay = 500;
+      const retryAfter = normalized.retryAfter ? Number(normalized.retryAfter) * 1000 : null;
+      const delay = retryAfter || baseDelay * attempt;
+      console.warn(`[WARN] ${context} recebeu ${status}, retry ${attempt}/${maxRetries} em ${delay}ms`);
+      await sleep(delay);
+    }
+  }
 }
 
 /**
@@ -62,12 +92,10 @@ async function searchCatalog(params) {
   const cacheKey = buildCacheKey('search', params);
 
   const { data, fromCache } = await getOrSet(cacheKey, async () => {
-    try {
+    return await requestWithRetry(async () => {
       const res = await http.get(`${ROBLOX_HOSTS.catalog}/v1/search/items/details`, { params });
       return res.data;
-    } catch (err) {
-      throw normalizeError(err, 'searchCatalog');
-    }
+    }, 'searchCatalog');
   });
 
   return { data, fromCache };

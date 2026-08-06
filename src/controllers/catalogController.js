@@ -29,6 +29,14 @@ function resolveEnum(map, value, fallback) {
   return map[key] !== undefined ? map[key] : fallback;
 }
 
+function resolveLimit(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) return undefined;
+  const limit = Math.round(numeric);
+  return VALID_LIMITS.includes(limit) ? limit : undefined;
+}
+
 /**
  * Monta os parametros aceitos pela Marketplace API oficial
  * (GET https://catalog.roblox.com/v1/search/items/details)
@@ -125,7 +133,85 @@ async function attachThumbnails(items, thumbSize) {
 /**
  * Normaliza um item cru da API de busca para o formato de resposta da nossa API.
  */
+const ITEM_UI_SECTION_BY_ASSET_TYPE = {
+  2: 'tshirts',
+  8: 'hats',
+  11: 'shirts',
+  12: 'pants',
+  17: 'heads',
+  18: 'faces',
+  19: 'gear',
+  25: 'acessorios',
+  26: 'acessorios',
+  27: 'acessorios',
+  28: 'acessorios',
+  29: 'acessorios',
+  30: 'acessorios',
+  31: 'acessorios',
+  41: 'cabelo',
+  42: 'faceaccessories',
+  43: 'neckaccessories',
+  44: 'shoulderaccessories',
+  45: 'frontaccessories',
+  46: 'backaccessories',
+  47: 'waistaccessories',
+  48: 'animationpacks',
+  49: 'animationpacks',
+  50: 'animationpacks',
+  51: 'animationpacks',
+  52: 'animationpacks',
+  53: 'animationpacks',
+  54: 'animationpacks',
+  55: 'animationpacks',
+  56: 'animationpacks',
+  61: 'emotes',
+};
+
+const SECTION_GROUP_BY_UI_SECTION = {
+  featured: 'Destaques',
+  hats: 'Acessórios',
+  cabelo: 'Acessórios',
+  acessorios: 'Acessórios',
+  headaccessories: 'Acessórios',
+  faceaccessories: 'Acessórios',
+  neckaccessories: 'Acessórios',
+  shoulderaccessories: 'Acessórios',
+  frontaccessories: 'Acessórios',
+  backaccessories: 'Acessórios',
+  waistaccessories: 'Acessórios',
+  shirts: 'Roupas',
+  tshirts: 'Roupas',
+  pants: 'Roupas',
+  roupa: 'Roupas',
+  faces: 'Roupas',
+  heads: 'Roupas',
+  bundles: 'Colecoes',
+  animationpacks: 'Animacoes',
+  emotes: 'Animacoes',
+  gear: 'Gear',
+  favorites: 'Destaques',
+  unknown: 'Outros',
+};
+
+function getUiSection(raw) {
+  if (raw.itemType === 'Bundle') {
+    return 'bundles';
+  }
+
+  if (raw.assetType !== undefined && ITEM_UI_SECTION_BY_ASSET_TYPE[raw.assetType]) {
+    return ITEM_UI_SECTION_BY_ASSET_TYPE[raw.assetType];
+  }
+
+  return 'unknown';
+}
+
+function getUiGroup(section) {
+  return SECTION_GROUP_BY_UI_SECTION[section] || 'Outros';
+}
+
 function normalizeSearchItem(raw) {
+  const section = getUiSection(raw);
+
   return {
     id: raw.id,
     name: raw.name,
@@ -146,13 +232,91 @@ function normalizeSearchItem(raw) {
     genres: raw.genres || [],
     itemStatus: raw.itemStatus || [],
     itemRestrictions: raw.itemRestrictions || [],
+    uiSection: section,
+    uiGroup: getUiGroup(section),
   };
 }
 
-async function respondWithSearch(res, params, thumbSize) {
+function getExpectedSectionsForShortcut(type, shortcut) {
+  if (!shortcut) {
+    return null;
+  }
+
+  const possibleSections = new Set();
+  const typeKey = String(type || '').toLowerCase();
+
+  if (shortcut.subcategory !== undefined) {
+    const subcategoryToSection = {
+      [SUBCATEGORY.hats]: 'hats',
+      [SUBCATEGORY.hairaccessories]: 'cabelo',
+      [SUBCATEGORY.faces]: 'faces',
+      [SUBCATEGORY.shirts]: 'shirts',
+      [SUBCATEGORY.tshirts]: 'tshirts',
+      [SUBCATEGORY.pants]: 'pants',
+      [SUBCATEGORY.accessories]: 'acessorios',
+      [SUBCATEGORY.avataranimations]: 'animationpacks',
+      [SUBCATEGORY.animationbundles]: 'animationpacks',
+      [SUBCATEGORY.emoteanimations]: 'emotes',
+      [SUBCATEGORY.headaccessories]: 'headaccessories',
+      [SUBCATEGORY.neckaccessories]: 'neckaccessories',
+      [SUBCATEGORY.shoulderaccessories]: 'shoulderaccessories',
+      [SUBCATEGORY.frontaccessories]: 'frontaccessories',
+      [SUBCATEGORY.backaccessories]: 'backaccessories',
+      [SUBCATEGORY.waistaccessories]: 'waistaccessories',
+      [SUBCATEGORY.gear]: 'gear',
+      [SUBCATEGORY.bundles]: 'bundles',
+      [SUBCATEGORY.clothing]: 'roupa',
+    };
+
+    const section = subcategoryToSection[shortcut.subcategory];
+    if (section) {
+      possibleSections.add(section);
+    }
+  }
+
+  if (shortcut.category !== undefined) {
+    switch (shortcut.category) {
+      case CATEGORY.clothing:
+        ['roupa', 'shirts', 'tshirts', 'pants', 'faces'].forEach((s) => possibleSections.add(s));
+        break;
+      case CATEGORY.accessories:
+        ['acessorios', 'cabelo', 'headaccessories', 'faceaccessories', 'neckaccessories', 'shoulderaccessories', 'frontaccessories', 'backaccessories', 'waistaccessories'].forEach((s) => possibleSections.add(s));
+        break;
+      case CATEGORY.avataranimations:
+        ['animationpacks', 'emotes'].forEach((s) => possibleSections.add(s));
+        break;
+      case CATEGORY.gear:
+        possibleSections.add('gear');
+        break;
+      case CATEGORY.collectibles:
+        possibleSections.add('bundles');
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (typeKey === 'favorites' || typeKey === 'favoritos' || shortcut.category === CATEGORY.all || shortcut.category === CATEGORY.featured) {
+    return null;
+  }
+
+  return possibleSections.size > 0 ? Array.from(possibleSections) : null;
+}
+
+function filterItemsByExpectedSections(items, expectedSections) {
+  if (!Array.isArray(expectedSections) || expectedSections.length === 0) {
+    return items;
+  }
+
+  const expected = new Set(expectedSections);
+  return items.filter((item) => expected.has(item.uiSection));
+}
+
+async function respondWithSearch(res, params, thumbSize, expectedSections = null) {
   const { data: searchResult } = await robloxService.searchCatalog(params);
   const items = (searchResult.data || []).map(normalizeSearchItem);
-  const itemsWithThumbs = await attachThumbnails(items, thumbSize);
+  const filteredItems = filterItemsByExpectedSections(items, expectedSections);
+  const itemsWithThumbs = await attachThumbnails(filteredItems, thumbSize);
 
   res.json({
     keyword: searchResult.keyword || params.Keyword || null,
@@ -163,11 +327,18 @@ async function respondWithSearch(res, params, thumbSize) {
   });
 }
 
-async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null) {
+async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null) {
   const pages = [];
   const allItems = [];
+  const seenIds = new Set();
   let cursor = params.Cursor || null;
   let totalCount = 0;
+  let lastNextPageCursor = null;
+  let lastPreviousPageCursor = null;
+  const pages = [];
+  const allItems = [];
+  const seenIds = new Set();
+  let cursor = params.Cursor || null;
   let lastNextPageCursor = null;
   let lastPreviousPageCursor = null;
 
@@ -181,7 +352,15 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
 
     const { data: searchResult } = await robloxService.searchCatalog(pageParams);
     const items = (searchResult.data || []).map(normalizeSearchItem);
-    const itemsWithThumbs = await attachThumbnails(items, thumbSize);
+    const filteredItems = filterItemsByExpectedSections(items, expectedSections);
+    const uniqueItems = filteredItems.filter((item) => {
+      if (seenIds.has(item.id)) {
+        return false;
+      }
+      seenIds.add(item.id);
+      return true;
+    });
+    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize);
 
     pages.push({
       page: page + 1,
@@ -191,7 +370,6 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
       items: itemsWithThumbs,
     });
 
-    totalCount += itemsWithThumbs.length;
     if (flat) {
       allItems.push(...itemsWithThumbs);
     }
@@ -287,7 +465,8 @@ async function searchCatalogByType(req, res, next) {
     }
 
     const params = buildSearchParams(req.query, shortcut);
-    await respondWithSearch(res, params, req.query.thumbSize);
+    const expectedSections = getExpectedSectionsForShortcut(type, shortcut);
+    await respondWithSearch(res, params, req.query.thumbSize, expectedSections);
   } catch (err) {
     next(err);
   }
@@ -303,6 +482,8 @@ function listCatalogTypes(req, res) {
       type: key,
       category: value.category,
       subcategory: value.subcategory,
+      route: value.route,
+      query: value.query,
     })),
   });
 }
@@ -310,6 +491,20 @@ function listCatalogTypes(req, res) {
 function listCatalogSections(req, res) {
   res.json({
     sections: CATALOG_UI_SECTIONS,
+  });
+}
+
+function listCatalogStore(req, res) {
+  res.json({
+    sections: CATALOG_UI_SECTIONS,
+    shortcuts: Object.entries(CATALOG_TYPE_SHORTCUTS).map(([type, value]) => ({
+      type,
+      route: value.route,
+      query: value.query,
+      category: value.category,
+      subcategory: value.subcategory,
+      SortType: value.SortType,
+    })),
   });
 }
 
@@ -321,6 +516,8 @@ function listCatalogFilters(req, res) {
       type,
       category: value.category,
       subcategory: value.subcategory,
+      route: value.route,
+      query: value.query,
     })),
     sections: CATALOG_UI_SECTIONS,
   });
@@ -333,5 +530,6 @@ module.exports = {
   searchCatalogAll,
   listCatalogTypes,
   listCatalogSections,
+  listCatalogStore,
   listCatalogFilters,
 };

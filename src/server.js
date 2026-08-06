@@ -33,6 +33,7 @@ app.get('/', (req, res) => {
       'GET /catalog/filters': 'Retorna categorias e subcategorias disponiveis para filtrar como no Roblox',
       'GET /catalog/types': 'Lista os atalhos de categoria disponiveis',
       'GET /catalog/sections': 'Lista as secoes de loja para o UI do jogo',
+      'GET /catalog/store': 'Retorna a loja completa com secoes e atalhos para a UI',
       'GET /catalog/:type': 'Atalho por tipo: hats, hair, faces, shirts, pants, accessories, bundles, animations, emotes...',
       'GET /item/:id': 'Detalhes de um item (Asset ou Bundle): nome, preco, criador, descricao, tipo, thumbnail',
       'GET /thumbnail/:id': 'Miniatura oficial de um item (?type=asset|bundle&size=&format=&redirect=true)',
