@@ -37,6 +37,56 @@ function resolveLimit(value) {
   return VALID_LIMITS.includes(limit) ? limit : undefined;
 }
 
+function parseIds(query) {
+  const idsParam = getQueryParam(query, 'ids', 'Ids', 'id', 'Id');
+  if (idsParam === undefined || idsParam === null || idsParam === '') return null;
+
+  const ids = Array.from(
+    new Set(
+      String(idsParam)
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value > 0)
+    )
+  );
+
+  return ids.length > 0 ? ids : null;
+}
+
+function getSearchText(query) {
+  return getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q', 'search', 'Search', 'query', 'Query') || null;
+}
+
+function shouldSkipThumbnails(query) {
+  return getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === 'true' || getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === '1';
+}
+
+function orderItemsBySearchText(items, searchText) {
+  if (!searchText) {
+    return items;
+  }
+
+  const normalizedText = String(searchText).trim().toLowerCase();
+  if (!normalizedText) {
+    return items;
+  }
+
+  return [...items].sort((a, b) => {
+    const score = (item) => {
+      const name = String(item.name || '').toLowerCase();
+      const id = String(item.id || '').toLowerCase();
+      if (id === normalizedText) return 0;
+      if (name === normalizedText) return 1;
+      if (name.startsWith(normalizedText)) return 2;
+      if (name.includes(normalizedText)) return 3;
+      return 4;
+    };
+
+    return score(a) - score(b);
+  });
+}
+
 /**
  * Monta os parametros aceitos pela Marketplace API oficial
  * (GET https://catalog.roblox.com/v1/search/items/details)
@@ -81,26 +131,37 @@ function buildSearchParams(query, overrides = {}) {
  * Assets e Bundles usam endpoints de thumbnail diferentes no Roblox,
  * entao separamos os ids por itemType antes de buscar.
  */
-async function attachThumbnails(items, thumbSize) {
+async function attachThumbnails(items, thumbSize, skipThumbnails = false) {
+  if (skipThumbnails) {
+    return items.map((item) => ({ ...item, thumbnail: null }));
+  }
+
   const assetIds = items.filter((i) => i.itemType === 'Asset').map((i) => i.id);
   const bundleIds = items.filter((i) => i.itemType === 'Bundle').map((i) => i.id);
 
   const thumbByAsset = new Map();
   const thumbByBundle = new Map();
 
-  if (assetIds.length > 0) {
+  const assetTask = (async () => {
+    if (assetIds.length === 0) {
+      return { data: { data: [] } };
+    }
+
     try {
-      const { data } = await robloxService.getAssetThumbnails({ assetIds, size: thumbSize });
-      (data.data || []).forEach((t) => thumbByAsset.set(t.targetId, t));
+      return await robloxService.getAssetThumbnails({ assetIds, size: thumbSize });
     } catch (err) {
       console.warn('[WARN] getAssetThumbnails failed, continuing without asset thumbnails:', err.message);
+      return { data: { data: [] } };
     }
-  }
+  })();
 
-  if (bundleIds.length > 0) {
+  const bundleTask = (async () => {
+    if (bundleIds.length === 0) {
+      return { data: { data: [] } };
+    }
+
     try {
-      const { data } = await robloxService.getBundleThumbnails({ bundleIds, size: thumbSize });
-      (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
+      return await robloxService.getBundleThumbnails({ bundleIds, size: thumbSize });
     } catch (err) {
       const isNotFound = err.status === 404 || String(err.message).toLowerCase().includes('not found');
       if (isNotFound) {
@@ -110,14 +171,17 @@ async function attachThumbnails(items, thumbSize) {
       }
 
       try {
-        const { data } = await robloxService.getAssetThumbnails({ assetIds: bundleIds, size: thumbSize });
-        (data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
-        console.warn('[WARN] Fallback: used asset thumbnails for bundle IDs.');
+        return await robloxService.getAssetThumbnails({ assetIds: bundleIds, size: thumbSize });
       } catch (fallbackErr) {
-        // do nothing; leave bundle thumbnails empty
+        return { data: { data: [] } };
       }
     }
-  }
+  })();
+
+  const [assetResponse, bundleResponse] = await Promise.all([assetTask, bundleTask]);
+
+  (assetResponse.data.data || []).forEach((t) => thumbByAsset.set(t.targetId, t));
+  (bundleResponse.data.data || []).forEach((t) => thumbByBundle.set(t.targetId, t));
 
   return items.map((item) => {
     const thumb = item.itemType === 'Bundle' ? thumbByBundle.get(item.id) : thumbByAsset.get(item.id);
@@ -141,15 +205,15 @@ const ITEM_UI_SECTION_BY_ASSET_TYPE = {
   17: 'heads',
   18: 'faces',
   19: 'gear',
-  25: 'acessorios',
-  26: 'acessorios',
-  27: 'acessorios',
-  28: 'acessorios',
-  29: 'acessorios',
-  30: 'acessorios',
-  31: 'acessorios',
+  25: 'corpo',
+  26: 'corpo',
+  27: 'torso',
+  28: 'bracoDireito',
+  29: 'bracoEsquerdo',
+  30: 'pernaEsquerda',
+  31: 'pernaDireita',
   41: 'cabelo',
-  42: 'faceaccessories',
+  42: 'maquiagem',
   43: 'neckaccessories',
   44: 'shoulderaccessories',
   45: 'frontaccessories',
@@ -167,13 +231,55 @@ const ITEM_UI_SECTION_BY_ASSET_TYPE = {
   61: 'emotes',
 };
 
+const SUBCATEGORY_UI_SECTION_MAP = {
+  [SUBCATEGORY.hats]: 'hats',
+  [SUBCATEGORY.hairaccessories]: 'cabelo',
+  [SUBCATEGORY.faces]: 'faces',
+  [SUBCATEGORY.shirts]: 'shirts',
+  [SUBCATEGORY.tshirts]: 'tshirts',
+  [SUBCATEGORY.pants]: 'pants',
+  [SUBCATEGORY.accessories]: 'acessorios',
+  [SUBCATEGORY.avataranimations]: 'animacoes',
+  [SUBCATEGORY.animationbundles]: 'animationpacks',
+  [SUBCATEGORY.emoteanimations]: 'emotes',
+  [SUBCATEGORY.headaccessories]: 'headaccessories',
+  [SUBCATEGORY.faceaccessories]: 'maquiagem',
+  [SUBCATEGORY.neckaccessories]: 'neckaccessories',
+  [SUBCATEGORY.shoulderaccessories]: 'shoulderaccessories',
+  [SUBCATEGORY.frontaccessories]: 'frontaccessories',
+  [SUBCATEGORY.backaccessories]: 'backaccessories',
+  [SUBCATEGORY.waistaccessories]: 'waistaccessories',
+  [SUBCATEGORY.gear]: 'gear',
+  [SUBCATEGORY.bundles]: 'bundles',
+  [SUBCATEGORY.clothing]: 'roupa',
+  [SUBCATEGORY.shoesbundles]: 'footwear',
+  [SUBCATEGORY.shortsaccessories]: 'shorts',
+  [SUBCATEGORY.dressskirtaccessories]: 'skirts',
+  [SUBCATEGORY.sweateraccessories]: 'sweaters',
+  [SUBCATEGORY.jacketaccessories]: 'layered',
+  [SUBCATEGORY.tshirtaccessories]: 'layered',
+  [SUBCATEGORY.shirtaccessories]: 'layered',
+  [SUBCATEGORY.pantsaccessories]: 'layered',
+  [SUBCATEGORY.classictshirts]: 'shirts',
+  [SUBCATEGORY.classicshirts]: 'shirts',
+  [SUBCATEGORY.classicpants]: 'pants',
+  [SUBCATEGORY.dynamicheads]: 'heads',
+};
+
 const SECTION_GROUP_BY_UI_SECTION = {
   featured: 'Destaques',
+  heads: 'Corpo',
+  faces: 'Corpo',
+  corpo: 'Corpo',
+  torso: 'Corpo',
+  bracoDireito: 'Corpo',
+  bracoEsquerdo: 'Corpo',
+  pernaDireita: 'Corpo',
+  pernaEsquerda: 'Corpo',
   hats: 'Acessórios',
   cabelo: 'Acessórios',
   acessorios: 'Acessórios',
   headaccessories: 'Acessórios',
-  faceaccessories: 'Acessórios',
   neckaccessories: 'Acessórios',
   shoulderaccessories: 'Acessórios',
   frontaccessories: 'Acessórios',
@@ -182,20 +288,36 @@ const SECTION_GROUP_BY_UI_SECTION = {
   shirts: 'Roupas',
   tshirts: 'Roupas',
   pants: 'Roupas',
+  shorts: 'Roupas',
+  skirts: 'Roupas',
+  dresses: 'Roupas',
+  sweaters: 'Roupas',
+  layered: 'Roupas',
+  footwear: 'Roupas',
   roupa: 'Roupas',
-  faces: 'Roupas',
-  heads: 'Roupas',
-  bundles: 'Colecoes',
-  animationpacks: 'Animacoes',
-  emotes: 'Animacoes',
-  gear: 'Gear',
+  maquillaje: 'Maquiagem',
+  maquiagem: 'Maquiagem',
+  emotes: 'Animações',
+  animationpacks: 'Animações',
+  animacoes: 'Animações',
+  bundles: 'Outros',
+  gear: 'Outros',
   favorites: 'Destaques',
   unknown: 'Outros',
 };
 
 function getUiSection(raw) {
   if (raw.itemType === 'Bundle') {
+    const bundleType = raw.bundleType !== undefined ? String(raw.bundleType).toLowerCase() : '';
+    if (bundleType.includes('animation')) {
+      return 'animationpacks';
+    }
+
     return 'bundles';
+  }
+
+  if (raw.subcategory !== undefined && SUBCATEGORY_UI_SECTION_MAP[raw.subcategory]) {
+    return SUBCATEGORY_UI_SECTION_MAP[raw.subcategory];
   }
 
   if (raw.assetType !== undefined && ITEM_UI_SECTION_BY_ASSET_TYPE[raw.assetType]) {
@@ -211,6 +333,11 @@ function getUiGroup(section) {
 
 function normalizeSearchItem(raw) {
   const section = getUiSection(raw);
+  const animationAssetTypes = new Set([48, 49, 50, 51, 52, 53, 54, 55, 56]);
+  const isEmote = raw.assetType === 61;
+  const isAnimation = raw.assetType !== undefined && animationAssetTypes.has(raw.assetType);
+  const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
+  const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
 
   return {
     id: raw.id,
@@ -219,6 +346,8 @@ function normalizeSearchItem(raw) {
     itemType: raw.itemType,
     assetType: raw.assetType !== undefined ? { id: raw.assetType, name: ASSET_TYPE_NAMES[raw.assetType] || 'Unknown' } : null,
     bundleType: raw.bundleType || null,
+    animationId: animationKind ? raw.id : null,
+    animationKind,
     price: raw.price !== undefined ? raw.price : null,
     priceStatus: raw.priceStatus || null,
     lowestPrice: raw.lowestPrice !== undefined ? raw.lowestPrice : null,
@@ -234,48 +363,44 @@ function normalizeSearchItem(raw) {
     itemRestrictions: raw.itemRestrictions || [],
     uiSection: section,
     uiGroup: getUiGroup(section),
+    roblox: raw,
   };
 }
 
-function getExpectedSectionsForShortcut(type, shortcut) {
-  if (!shortcut) {
-    return null;
-  }
-
+function getExpectedSectionsFromCategory(category, subcategory) {
   const possibleSections = new Set();
-  const typeKey = String(type || '').toLowerCase();
 
-  if (shortcut.subcategory !== undefined) {
-    const subcategoryToSection = {
-      [SUBCATEGORY.hats]: 'hats',
-      [SUBCATEGORY.hairaccessories]: 'cabelo',
-      [SUBCATEGORY.faces]: 'faces',
-      [SUBCATEGORY.shirts]: 'shirts',
-      [SUBCATEGORY.tshirts]: 'tshirts',
-      [SUBCATEGORY.pants]: 'pants',
-      [SUBCATEGORY.accessories]: 'acessorios',
-      [SUBCATEGORY.avataranimations]: 'animationpacks',
-      [SUBCATEGORY.animationbundles]: 'animationpacks',
-      [SUBCATEGORY.emoteanimations]: 'emotes',
-      [SUBCATEGORY.headaccessories]: 'headaccessories',
-      [SUBCATEGORY.neckaccessories]: 'neckaccessories',
-      [SUBCATEGORY.shoulderaccessories]: 'shoulderaccessories',
-      [SUBCATEGORY.frontaccessories]: 'frontaccessories',
-      [SUBCATEGORY.backaccessories]: 'backaccessories',
-      [SUBCATEGORY.waistaccessories]: 'waistaccessories',
-      [SUBCATEGORY.gear]: 'gear',
-      [SUBCATEGORY.bundles]: 'bundles',
-      [SUBCATEGORY.clothing]: 'roupa',
+  if (subcategory !== undefined) {
+    const subcategoryToSections = {
+      [SUBCATEGORY.hats]: ['hats'],
+      [SUBCATEGORY.hairaccessories]: ['cabelo'],
+      [SUBCATEGORY.faces]: ['faces'],
+      [SUBCATEGORY.shirts]: ['shirts'],
+      [SUBCATEGORY.tshirts]: ['tshirts'],
+      [SUBCATEGORY.pants]: ['pants'],
+      [SUBCATEGORY.accessories]: ['acessorios'],
+      [SUBCATEGORY.avataranimations]: ['animationpacks', 'emotes'],
+      [SUBCATEGORY.animationbundles]: ['animationpacks'],
+      [SUBCATEGORY.emoteanimations]: ['emotes'],
+      [SUBCATEGORY.headaccessories]: ['headaccessories'],
+      [SUBCATEGORY.neckaccessories]: ['neckaccessories'],
+      [SUBCATEGORY.shoulderaccessories]: ['shoulderaccessories'],
+      [SUBCATEGORY.frontaccessories]: ['frontaccessories'],
+      [SUBCATEGORY.backaccessories]: ['backaccessories'],
+      [SUBCATEGORY.waistaccessories]: ['waistaccessories'],
+      [SUBCATEGORY.gear]: ['gear'],
+      [SUBCATEGORY.bundles]: ['bundles'],
+      [SUBCATEGORY.clothing]: ['roupa'],
     };
 
-    const section = subcategoryToSection[shortcut.subcategory];
-    if (section) {
-      possibleSections.add(section);
+    const sections = subcategoryToSections[subcategory];
+    if (sections) {
+      sections.forEach((section) => possibleSections.add(section));
     }
   }
 
-  if (shortcut.category !== undefined) {
-    switch (shortcut.category) {
+  if (possibleSections.size === 0 && category !== undefined) {
+    switch (category) {
       case CATEGORY.clothing:
         ['roupa', 'shirts', 'tshirts', 'pants', 'faces'].forEach((s) => possibleSections.add(s));
         break;
@@ -296,11 +421,34 @@ function getExpectedSectionsForShortcut(type, shortcut) {
     }
   }
 
+  return possibleSections.size > 0 ? Array.from(possibleSections) : null;
+}
+
+function getExpectedSectionsForShortcut(type, shortcut) {
+  if (!shortcut) {
+    return null;
+  }
+
+  const typeKey = String(type || '').toLowerCase();
   if (typeKey === 'favorites' || typeKey === 'favoritos' || shortcut.category === CATEGORY.all || shortcut.category === CATEGORY.featured) {
     return null;
   }
 
-  return possibleSections.size > 0 ? Array.from(possibleSections) : null;
+  return getExpectedSectionsFromCategory(shortcut.category, shortcut.subcategory);
+}
+
+function getExpectedSectionsFromQuery(query, overrides = {}) {
+  const categoryValue = getQueryParam(query, 'category', 'Category', 'categoryName', 'categoryname');
+  const subcategoryValue = getQueryParam(query, 'subcategory', 'Subcategory', 'subcategoryName', 'subcategoryname');
+
+  const category = categoryValue !== undefined ? resolveEnum(CATEGORY, categoryValue, undefined) : undefined;
+  const subcategory = overrides.subcategory !== undefined
+    ? overrides.subcategory
+    : subcategoryValue !== undefined
+      ? resolveEnum(SUBCATEGORY, subcategoryValue, undefined)
+      : undefined;
+
+  return getExpectedSectionsFromCategory(category, subcategory);
 }
 
 function filterItemsByExpectedSections(items, expectedSections) {
@@ -312,11 +460,47 @@ function filterItemsByExpectedSections(items, expectedSections) {
   return items.filter((item) => expected.has(item.uiSection));
 }
 
-async function respondWithSearch(res, params, thumbSize, expectedSections = null) {
+async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false) {
+  const requestedItems = ids.flatMap((id) => [
+    { itemType: 'Asset', id },
+    { itemType: 'Bundle', id },
+  ]);
+
+  const { data } = await robloxService.getItemsDetails(requestedItems);
+  const rawItems = Array.isArray(data.data) ? data.data : [];
+  const itemByIdType = new Map();
+
+  rawItems.forEach((raw) => {
+    const key = `${raw.itemType}:${raw.id}`;
+    if (!itemByIdType.has(key)) {
+      itemByIdType.set(key, raw);
+    }
+  });
+
+  const orderedItems = ids.flatMap((id) => {
+    const assetKey = `Asset:${id}`;
+    const bundleKey = `Bundle:${id}`;
+    const selected = itemByIdType.get(assetKey) || itemByIdType.get(bundleKey);
+    return selected ? [normalizeSearchItem(selected)] : [];
+  });
+
+  const filteredItems = filterItemsByExpectedSections(orderedItems, expectedSections);
+  const rankedItems = orderItemsBySearchText(filteredItems, searchText);
+  const itemsWithThumbs = await attachThumbnails(rankedItems, thumbSize, skipThumbnails);
+
+  res.json({
+    keyword: null,
+    count: itemsWithThumbs.length,
+    items: itemsWithThumbs,
+  });
+}
+
+async function respondWithSearch(res, params, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false) {
   const { data: searchResult } = await robloxService.searchCatalog(params);
   const items = (searchResult.data || []).map(normalizeSearchItem);
   const filteredItems = filterItemsByExpectedSections(items, expectedSections);
-  const itemsWithThumbs = await attachThumbnails(filteredItems, thumbSize);
+  const orderedItems = orderItemsBySearchText(filteredItems, searchText);
+  const itemsWithThumbs = await attachThumbnails(orderedItems, thumbSize, skipThumbnails);
 
   res.json({
     keyword: searchResult.keyword || params.Keyword || null,
@@ -327,18 +511,12 @@ async function respondWithSearch(res, params, thumbSize, expectedSections = null
   });
 }
 
-async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null) {
-  const pages = [];
+async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null, searchText = null, skipThumbnails = false) {
+  const pagesData = [];
   const allItems = [];
   const seenIds = new Set();
   let cursor = params.Cursor || null;
   let totalCount = 0;
-  let lastNextPageCursor = null;
-  let lastPreviousPageCursor = null;
-  const pages = [];
-  const allItems = [];
-  const seenIds = new Set();
-  let cursor = params.Cursor || null;
   let lastNextPageCursor = null;
   let lastPreviousPageCursor = null;
 
@@ -353,22 +531,25 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
     const { data: searchResult } = await robloxService.searchCatalog(pageParams);
     const items = (searchResult.data || []).map(normalizeSearchItem);
     const filteredItems = filterItemsByExpectedSections(items, expectedSections);
-    const uniqueItems = filteredItems.filter((item) => {
+    const orderedItems = orderItemsBySearchText(filteredItems, searchText);
+    const uniqueItems = orderedItems.filter((item) => {
       if (seenIds.has(item.id)) {
         return false;
       }
       seenIds.add(item.id);
       return true;
     });
-    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize);
+    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails);
 
-    pages.push({
+    pagesData.push({
       page: page + 1,
       count: itemsWithThumbs.length,
       nextPageCursor: searchResult.nextPageCursor || null,
       previousPageCursor: searchResult.previousPageCursor || null,
       items: itemsWithThumbs,
     });
+
+    totalCount += itemsWithThumbs.length;
 
     if (flat) {
       allItems.push(...itemsWithThumbs);
@@ -386,7 +567,7 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
   const response = {
     keyword: params.Keyword || params.keyword || params.q || null,
     totalCount: flat && desiredItemCount !== null ? Math.min(totalCount, desiredItemCount) : totalCount,
-    pages: pages.length,
+    pages: pagesData.length,
     maxPages,
     nextPageCursor: lastNextPageCursor,
     previousPageCursor: lastPreviousPageCursor,
@@ -395,7 +576,7 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
   if (flat) {
     response.items = desiredItemCount !== null ? allItems.slice(0, desiredItemCount) : allItems;
   } else {
-    response.results = pages;
+    response.results = pagesData;
   }
 
   res.json(response);
@@ -409,17 +590,27 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
  */
 async function searchCatalog(req, res, next) {
   try {
+    const searchText = getSearchText(req.query);
+    const ids = parseIds(req.query);
+    const skipThumbnails = shouldSkipThumbnails(req.query);
+
+    if (ids) {
+      const expectedSections = getExpectedSectionsFromQuery(req.query);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      return;
+    }
+
     const params = buildSearchParams(req.query);
     const maxPages = req.query.maxPages !== undefined ? Number(req.query.maxPages) : 2;
     const flat = req.query.flat === 'true' || req.query.flat === '1' || req.query.maxPages === undefined;
     const desiredItemCount = req.query.maxPages === undefined ? 50 : null;
 
     if (maxPages > 1) {
-      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount);
+      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount, null, searchText, skipThumbnails);
       return;
     }
 
-    await respondWithSearch(res, params, req.query.thumbSize);
+    await respondWithSearch(res, params, req.query.thumbSize, null, searchText, skipThumbnails);
   } catch (err) {
     next(err);
   }
@@ -427,10 +618,20 @@ async function searchCatalog(req, res, next) {
 
 async function searchCatalogPages(req, res, next) {
   try {
+    const searchText = getSearchText(req.query);
+    const ids = parseIds(req.query);
+    const skipThumbnails = shouldSkipThumbnails(req.query);
+
+    if (ids) {
+      const expectedSections = getExpectedSectionsFromQuery(req.query);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      return;
+    }
+
     const params = buildSearchParams(req.query);
     const maxPages = Number(req.query.maxPages) || 5;
     const flat = req.query.flat === 'true' || req.query.flat === '1';
-    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat);
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, null, null, searchText, skipThumbnails);
   } catch (err) {
     next(err);
   }
@@ -438,9 +639,19 @@ async function searchCatalogPages(req, res, next) {
 
 async function searchCatalogAll(req, res, next) {
   try {
+    const searchText = getSearchText(req.query);
+    const ids = parseIds(req.query);
+    const skipThumbnails = shouldSkipThumbnails(req.query);
+
+    if (ids) {
+      const expectedSections = getExpectedSectionsFromQuery(req.query);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      return;
+    }
+
     const params = buildSearchParams(req.query);
     const maxPages = Number(req.query.maxPages) || 10;
-    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true);
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true, null, null, searchText, skipThumbnails);
   } catch (err) {
     next(err);
   }
@@ -464,9 +675,16 @@ async function searchCatalogByType(req, res, next) {
       });
     }
 
-    const params = buildSearchParams(req.query, shortcut);
+    const searchText = getSearchText(req.query);
+    const ids = parseIds(req.query);
     const expectedSections = getExpectedSectionsForShortcut(type, shortcut);
-    await respondWithSearch(res, params, req.query.thumbSize, expectedSections);
+    if (ids) {
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText);
+      return;
+    }
+
+    const params = buildSearchParams(req.query, shortcut);
+    await respondWithSearch(res, params, req.query.thumbSize, expectedSections, searchText);
   } catch (err) {
     next(err);
   }

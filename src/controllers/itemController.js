@@ -4,6 +4,12 @@ const robloxService = require('../services/robloxService');
 const { ASSET_TYPE_NAMES } = require('../config/constants');
 
 function normalizeItemDetail(raw) {
+  const animationTypes = new Set([48, 49, 50, 51, 52, 53, 54, 55, 56]);
+  const isEmote = raw.assetType === 61;
+  const isAnimation = raw.assetType !== undefined && animationTypes.has(raw.assetType);
+  const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
+  const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
+
   return {
     id: raw.id,
     name: raw.name,
@@ -11,8 +17,10 @@ function normalizeItemDetail(raw) {
     itemType: raw.itemType,
     assetType: raw.assetType !== undefined ? { id: raw.assetType, name: ASSET_TYPE_NAMES[raw.assetType] || 'Unknown' } : null,
     bundleType: raw.bundleType || null,
+    animationId: animationKind ? raw.id : null,
+    animationKind,
     price: raw.price !== undefined ? raw.price : null,
-    priceStatus: raw.priceStatus || null,
+    priceStatus: raw.priceStatus !== null ? raw.priceStatus : null,
     favoriteCount: raw.favoriteCount !== undefined ? raw.favoriteCount : null,
     creator: {
       id: raw.creatorTargetId !== undefined ? raw.creatorTargetId : null,
@@ -24,6 +32,7 @@ function normalizeItemDetail(raw) {
     itemStatus: raw.itemStatus || [],
     itemRestrictions: raw.itemRestrictions || [],
     bundledItems: raw.bundledItems || null,
+    roblox: raw,
   };
 }
 

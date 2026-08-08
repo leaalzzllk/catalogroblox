@@ -17,7 +17,10 @@ Nenhum endpoint não oficial, "reverso" de terceiros, ou inventado é usado.
 
 - **Não existe um parâmetro de busca "por ID"** no endpoint de search (`v1/search/items/details`). Por isso `GET /item/:id` usa o endpoint `catalog/items/details`, que exige informar se o item é `Asset` ou `Bundle`. Como o cliente da nossa API só passa um ID, o `itemController` tenta primeiro como `Asset` e, se não encontrar, tenta como `Bundle` (você também pode forçar com `?itemType=Asset` ou `?itemType=Bundle` para economizar uma chamada).
 - **O `Limit` do endpoint de busca só aceita 10, 28 ou 30.** Qualquer outro valor enviado em `?limit=` é normalizado para 30.
-- **Emotes e animações** não têm uma "Category" própria dedicada na Marketplace API pública — eles são acessados via `Subcategory=39` (EmoteAnimations) e `Subcategory=27` (AvatarAnimations) dentro da `Category=12` (AvatarAnimations), exatamente como documentado pelo Roblox. Os atalhos `/catalog/emotes` e `/catalog/animations` já aplicam isso.
+- **Emotes e animações** não têm uma "Category" própria dedicada na Marketplace API pública — eles são acessados via `Subcategory=39` (EmoteAnimations) e `Subcategory=27` (AvatarAnimations) dentro da `Category=12` (AvatarAnimations), exatamente como documentado pelo Roblox.
+- `/catalog/animationpacks` força `subcategory=38` (AnimationBundles) e retorna apenas pacotes de animações.
+- `/catalog/emotes` força `subcategory=39` (EmoteAnimations) e retorna apenas emotes.
+- `/catalog/animations` é um atalho mais amplo que usa `subcategory=27` (AvatarAnimations) e pode retornar tanto emotes quanto pacotes de animação, além de outros resultados nessa categoria geral.
 - **Cabelos** ("hair") não são um item isolado no Roblox — eles fazem parte da subcategoria `HairAccessories` (20), dentro de `Accessories`. O atalho `/catalog/hair` aponta para essa subcategoria oficial.
 - Os endpoints de thumbnail retornam `state: "Pending"` quando o Roblox ainda está processando a imagem. Nesses casos `imageUrl` pode vir vazio; a nossa API repassa esse estado para o cliente em vez de inventar uma URL.
 
@@ -116,7 +119,9 @@ Query params:
 | `sortAggregation` | `pastDay` \| `pastWeek` \| `pastMonth` \| `allTime` (ou o número direto) |
 | `limit` | 10, 28 ou 30 |
 | `cursor` | Cursor de paginação (`nextPageCursor`/`previousPageCursor` da resposta anterior) |
+| `ids` | IDs de itens separados por vírgula ou espaço. Retorna apenas os itens correspondentes (`Asset` ou `Bundle`). |
 | `thumbSize` | Tamanho da miniatura anexada a cada item (padrão `420x420`) |
+| `skipThumbnails` | `true` ou `1` para pular a busca de miniaturas e retornar itens mais rapidamente |
 
 > A API aceita também os nomes de parâmetro oficiais do Roblox, como `Keyword`, `Category`, `Subcategory`, `SortType`, `SortAggregation`, `MinPrice`, `MaxPrice`, `CreatorTargetId`, `CreatorType`, `CreatorName` e `Cursor`. Isso torna o proxy compatível com queries escritas no estilo do catálogo Roblox.
 | `maxPages` | Quantas páginas seguir automaticamente (padrão `2` no `/catalog`, retorna até 50 itens; `0` para apenas a primeira página) |
@@ -126,7 +131,11 @@ Exemplo:
 
 ```bash
 curl "http://localhost:3000/catalog?keyword=ninja&sortType=sales&limit=30"
+curl "http://localhost:3000/catalog?keyword=ninja&skipThumbnails=true&limit=30"
+curl "http://localhost:3000/catalog?ids=123,456&skipThumbnails=true"
 ```
+
+Usar `skipThumbnails=true` é útil quando a UI precisa da lista de itens rapidamente e pode carregar as imagens depois.
 
 Paginação infinita: pegue `nextPageCursor` da resposta e reenvie como `?cursor=...` na próxima chamada, mantendo os demais parâmetros iguais (exigência da própria API do Roblox).
 
@@ -148,18 +157,44 @@ Parâmetros adicionais: `maxPages` (quantas páginas buscar, padrão `5`) e `thu
 ### `GET /catalog/:type`
 Atalhos prontos para as categorias pedidas, cada um mapeado para a `Subcategory`/`Category` oficial correspondente:
 
-`hats`, `hair`, `faces`, `accessories`, `shirts`, `tshirts`, `pants`, `bundles`, `animations`, `emotes`, `headaccessories`, `neckaccessories`, `shoulderaccessories`, `waistaccessories`, `backaccessories`, `frontaccessories`, `faceaccessories`, `gear`.
+`hats`, `hair`, `faces`, `accessories`, `shirts`, `tshirts`, `pants`, `bundles`, `animations`, `animationpacks`, `emotes`, `headaccessories`, `neckaccessories`, `shoulderaccessories`, `waistaccessories`, `backaccessories`, `frontaccessories`, `faceaccessories`, `gear`.
+
+Cada item retornado agora inclui `uiSection`, `uiGroup` e `roblox`, com os dados brutos do Roblox necessários para usos avançados como animações via ID.
+
+Itens de animação também trazem:
+- `animationId` — o ID do item para uso no mapa
+- `animationKind` — `emote`, `animation`, ou `animationpack`
+
+Grupos de UI principais:
+
+- `Corpo`
+  - `heads`, `faces`, `corpo`, `torso`, `bracoDireito`, `bracoEsquerdo`, `pernaDireita`, `pernaEsquerda`
+- `Roupas`
+  - `shirts`, `tshirts`, `pants`, `shorts`, `skirts`, `dresses`, `sweaters`, `layered`, `footwear`, `roupa`
+- `Acessórios`
+  - `hats`, `cabelo`, `acessorios`, `headaccessories`, `neckaccessories`, `shoulderaccessories`, `frontaccessories`, `backaccessories`, `waistaccessories`
+- `Maquiagem`
+  - `maquiagem`
+- `Animações`
+  - `emotes`, `animationpacks`, `animacoes`
+- `Outros`
+  - `bundles`, `gear`, `unknown`
 
 Aceita os mesmos filtros de `/catalog` (`keyword`, `cursor`, `limit`, `sortType`, etc).
 
 ```bash
 curl "http://localhost:3000/catalog/hats?keyword=crown&limit=10"
 curl "http://localhost:3000/catalog/emotes?limit=28"
-curl "http://localhost:3000/catalog/bundles?sortType=sales"
+curl "http://localhost:3000/catalog/animationpacks?limit=28"
+curl "http://localhost:3000/catalog/animacoes?keyword=dance"
 ```
 
 ### `GET /item/:id`
 Detalhes de um item específico (Asset ou Bundle): nome, `AssetId`, preço, criador, descrição, tipo e miniatura.
+
+O retorno inclui também dados brutos do Roblox em `roblox`, além de campos adicionais para animações:
+- `animationId` — o ID do item quando for emote/animação/pacote de animação
+- `animationKind` — `emote`, `animation`, ou `animationpack`
 
 Query params opcionais: `itemType=Asset|Bundle` (evita a tentativa dupla), `thumbSize`.
 
