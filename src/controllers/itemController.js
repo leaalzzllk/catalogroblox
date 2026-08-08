@@ -9,6 +9,7 @@ function normalizeItemDetail(raw) {
   const isAnimation = raw.assetType !== undefined && animationTypes.has(raw.assetType);
   const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
   const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
+  const publicAnimationId = animationKind ? (raw.animationId || raw.assetId || raw.id) : null;
 
   return {
     id: raw.id,
@@ -17,7 +18,8 @@ function normalizeItemDetail(raw) {
     itemType: raw.itemType,
     assetType: raw.assetType !== undefined ? { id: raw.assetType, name: ASSET_TYPE_NAMES[raw.assetType] || 'Unknown' } : null,
     bundleType: raw.bundleType || null,
-    animationId: animationKind ? raw.id : null,
+    animationId: publicAnimationId,
+    publicAnimationId,
     animationKind,
     price: raw.price !== undefined ? raw.price : null,
     priceStatus: raw.priceStatus !== null ? raw.priceStatus : null,

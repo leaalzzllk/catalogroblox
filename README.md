@@ -120,6 +120,7 @@ Query params:
 | `limit` | 10, 28 ou 30 |
 | `cursor` | Cursor de paginação (`nextPageCursor`/`previousPageCursor` da resposta anterior) |
 | `ids` | IDs de itens separados por vírgula ou espaço. Retorna apenas os itens correspondentes (`Asset` ou `Bundle`). |
+| `animationId` / `animationIds` | IDs de animações públicas ou itens de catálogo de animação. Retorna animações, emotes e pacotes de animação com `animationKind`, `animationId` e `publicAnimationId`. |
 | `thumbSize` | Tamanho da miniatura anexada a cada item (padrão `420x420`) |
 | `skipThumbnails` | `true` ou `1` para pular a busca de miniaturas e retornar itens mais rapidamente |
 
@@ -133,6 +134,7 @@ Exemplo:
 curl "http://localhost:3000/catalog?keyword=ninja&sortType=sales&limit=30"
 curl "http://localhost:3000/catalog?keyword=ninja&skipThumbnails=true&limit=30"
 curl "http://localhost:3000/catalog?ids=123,456&skipThumbnails=true"
+curl "http://localhost:3000/catalog?animationId=123456789&skipThumbnails=true"
 ```
 
 Usar `skipThumbnails=true` é útil quando a UI precisa da lista de itens rapidamente e pode carregar as imagens depois.

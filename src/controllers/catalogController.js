@@ -37,8 +37,8 @@ function resolveLimit(value) {
   return VALID_LIMITS.includes(limit) ? limit : undefined;
 }
 
-function parseIds(query) {
-  const idsParam = getQueryParam(query, 'ids', 'Ids', 'id', 'Id');
+function parseNumericIds(query, keys) {
+  const idsParam = getQueryParam(query, ...keys);
   if (idsParam === undefined || idsParam === null || idsParam === '') return null;
 
   const ids = Array.from(
@@ -52,6 +52,14 @@ function parseIds(query) {
   );
 
   return ids.length > 0 ? ids : null;
+}
+
+function parseCatalogIds(query) {
+  return parseNumericIds(query, ['ids', 'Ids', 'id', 'Id']);
+}
+
+function parseAnimationIds(query) {
+  return parseNumericIds(query, ['animationIds', 'animationids', 'animationId', 'animationid', 'AnimationIds', 'AnimationId']);
 }
 
 function getSearchText(query) {
@@ -338,6 +346,7 @@ function normalizeSearchItem(raw) {
   const isAnimation = raw.assetType !== undefined && animationAssetTypes.has(raw.assetType);
   const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
   const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
+  const publicAnimationId = animationKind ? (raw.animationId || raw.assetId || raw.id) : null;
 
   return {
     id: raw.id,
@@ -346,7 +355,8 @@ function normalizeSearchItem(raw) {
     itemType: raw.itemType,
     assetType: raw.assetType !== undefined ? { id: raw.assetType, name: ASSET_TYPE_NAMES[raw.assetType] || 'Unknown' } : null,
     bundleType: raw.bundleType || null,
-    animationId: animationKind ? raw.id : null,
+    animationId: publicAnimationId,
+    publicAnimationId,
     animationKind,
     price: raw.price !== undefined ? raw.price : null,
     priceStatus: raw.priceStatus || null,
@@ -591,10 +601,12 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
 async function searchCatalog(req, res, next) {
   try {
     const searchText = getSearchText(req.query);
-    const ids = parseIds(req.query);
+    const catalogIds = parseCatalogIds(req.query);
+    const animationIds = parseAnimationIds(req.query);
     const skipThumbnails = shouldSkipThumbnails(req.query);
+    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
 
-    if (ids) {
+    if (ids.length > 0) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
       await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
       return;
@@ -640,10 +652,12 @@ async function searchCatalogPages(req, res, next) {
 async function searchCatalogAll(req, res, next) {
   try {
     const searchText = getSearchText(req.query);
-    const ids = parseIds(req.query);
+    const catalogIds = parseCatalogIds(req.query);
+    const animationIds = parseAnimationIds(req.query);
     const skipThumbnails = shouldSkipThumbnails(req.query);
+    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
 
-    if (ids) {
+    if (ids.length > 0) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
       await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
       return;
@@ -676,9 +690,11 @@ async function searchCatalogByType(req, res, next) {
     }
 
     const searchText = getSearchText(req.query);
-    const ids = parseIds(req.query);
+    const catalogIds = parseCatalogIds(req.query);
+    const animationIds = parseAnimationIds(req.query);
     const expectedSections = getExpectedSectionsForShortcut(type, shortcut);
-    if (ids) {
+    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
+    if (ids.length > 0) {
       await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText);
       return;
     }
