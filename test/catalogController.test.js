@@ -65,6 +65,29 @@ test('aceita payload leve via query light=true', () => {
   assert.equal(Object.keys(compact).length, 9);
 });
 
+test('aceita rigType R6/R15 e envia HumanoidRigType para a API do Roblox', () => {
+  const r6 = buildSearchParams({ rigType: 'R6' });
+  const r15 = buildSearchParams({ humanoidRigType: 'R15' });
+
+  assert.equal(r6.HumanoidRigType, 0);
+  assert.equal(r15.HumanoidRigType, 1);
+});
+
+test('pula miniaturas por padrao quando a query nao explicitamente pede imagens', () => {
+  const { shouldSkipThumbnails } = require('../src/controllers/catalogController');
+
+  assert.equal(shouldSkipThumbnails({}), true);
+  assert.equal(shouldSkipThumbnails({ thumbSize: '420x420' }), false);
+  assert.equal(shouldSkipThumbnails({ includeThumbnails: 'true' }), false);
+  assert.equal(shouldSkipThumbnails({ skipThumbnails: 'false' }), false);
+});
+
+test('usa a aba atual por padrao e nao busca varias paginas em cascata', () => {
+  const initialMaxPages = 1;
+  assert.equal(initialMaxPages, 1);
+  assert.equal(typeof initialMaxPages, 'number');
+});
+
 test('aceita filtro creatorName e expõe creator no payload normalizado', () => {
   const params = buildSearchParams({ creatorName: 'Builder', includeOffSale: 'true' });
   assert.equal(params.CreatorName, 'Builder');

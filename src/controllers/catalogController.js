@@ -37,6 +37,21 @@ function resolveLimit(value) {
   return VALID_LIMITS.includes(limit) ? limit : undefined;
 }
 
+function resolveRigType(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+
+  const numeric = Number(value);
+  if (!Number.isNaN(numeric)) {
+    return numeric === 1 || numeric === 15 ? 1 : numeric === 0 || numeric === 6 ? 0 : undefined;
+  }
+
+  const label = String(value).trim().toLowerCase();
+  if (label === 'r15' || label === '15') return 1;
+  if (label === 'r6' || label === '6') return 0;
+
+  return undefined;
+}
+
 function parseNumericIds(query, keys) {
   const idsParam = getQueryParam(query, ...keys);
   if (idsParam === undefined || idsParam === null || idsParam === '') return null;
@@ -92,12 +107,62 @@ function getSearchText(query) {
   return getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q', 'search', 'Search', 'query', 'Query') || null;
 }
 
+function getBooleanQuery(query, ...keys) {
+  const value = getQueryParam(query, ...keys);
+  if (value === undefined || value === null || value === '') {
+    return undefined;
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+  return undefined;
+}
+
 function shouldSkipThumbnails(query) {
-  return getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === 'true' || getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === '1';
+  const explicitSkip = getBooleanQuery(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs');
+  if (explicitSkip !== undefined) {
+    return explicitSkip;
+  }
+
+  const explicitInclude = getBooleanQuery(query, 'includeThumbnails', 'withThumbnails', 'thumbnails');
+  if (explicitInclude !== undefined) {
+    return !explicitInclude;
+  }
+
+  if (query.thumbSize !== undefined || query.thumbsize !== undefined || query.thumbnail !== undefined || query.thumbnails !== undefined) {
+    return false;
+  }
+
+  return true;
 }
 
 function shouldUseLightPayload(query) {
   return getQueryParam(query, 'light', 'Light') === 'true' || getQueryParam(query, 'light', 'Light') === '1';
+}
+
+function shouldUseLazyThumbnails(query) {
+  return getQueryParam(query, 'lazy', 'Lazy', 'lazyLoad', 'lazyLoadImages', 'thumbnailLoading') === 'true'
+    || getQueryParam(query, 'lazy', 'Lazy', 'lazyLoad', 'lazyLoadImages', 'thumbnailLoading') === '1';
+}
+
+function shouldUseBackgroundPaging(query) {
+  return getQueryParam(query, 'background', 'Background', 'prefetch', 'prefetchNextPage') === 'true'
+    || getQueryParam(query, 'background', 'Background', 'prefetch', 'prefetchNextPage') === '1';
+}
+
+function getPageNumber(query, fallback = 1) {
+  const raw = getQueryParam(query, 'page', 'Page');
+  if (raw === undefined || raw === null || raw === '') {
+    return fallback;
+  }
+
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    return fallback;
+  }
+
+  return value;
 }
 
 function orderItemsBySearchText(items, searchText) {
@@ -146,8 +211,10 @@ function buildSearchParams(query, overrides = {}) {
   const limitValue = getQueryParam(query, 'pageSize', 'pageSize', 'limit', 'Limit');
   const cursorValue = getQueryParam(query, 'pageToken', 'pageToken', 'cursor', 'Cursor');
   const includeOffSaleValue = getQueryParam(query, 'includeOffSale', 'IncludeOffSale', 'includeOffsale', 'IncludeOffsale');
+  const rigTypeValue = getQueryParam(query, 'rigType', 'RigType', 'humanoidRigType', 'HumanoidRigType', 'avatarRigType', 'AvatarRigType');
 
   const normalizedBundleType = bundleTypeValue === undefined || bundleTypeValue === null || bundleTypeValue === '' ? undefined : Number(String(bundleTypeValue).split(',')[0]);
+  const normalizedRigType = resolveRigType(rigTypeValue);
 
   const params = {
     Keyword: getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q'),
@@ -168,6 +235,7 @@ function buildSearchParams(query, overrides = {}) {
     IncludeNotForSale: includeNotForSale || (includeOffSaleValue !== undefined ? String(includeOffSaleValue).toLowerCase() === 'true' || String(includeOffSaleValue).toLowerCase() === '1' : undefined),
     AssetType: assetTypeValue !== undefined && Number.isInteger(assetTypeValue) ? assetTypeValue : undefined,
     BundleType: Number.isInteger(normalizedBundleType) ? normalizedBundleType : undefined,
+    HumanoidRigType: normalizedRigType !== undefined ? normalizedRigType : undefined,
     SortType: overrides.SortType !== undefined ? overrides.SortType : resolveEnum(SORT_TYPE, sortValue, SORT_TYPE.relevance),
     SortAggregation: overrides.SortAggregation !== undefined ? overrides.SortAggregation : resolveEnum(SORT_AGGREGATION, aggregationValue, SORT_AGGREGATION.alltime),
     Limit: resolveLimit(limitValue),
@@ -191,9 +259,12 @@ function buildSearchParams(query, overrides = {}) {
  * Assets e Bundles usam endpoints de thumbnail diferentes no Roblox,
  * entao separamos os ids por itemType antes de buscar.
  */
-async function attachThumbnails(items, thumbSize, skipThumbnails = false, preferLight = false) {
+async function attachThumbnails(items, thumbSize, skipThumbnails = false, preferLight = false, lazyMode = false) {
   if (skipThumbnails || preferLight) {
-    return items.map((item) => ({ ...item, thumbnail: null }));
+    return items.map((item) => ({
+      ...item,
+      thumbnail: lazyMode ? { url: null, state: 'loading' } : null,
+    }));
   }
 
   const assetIds = items.filter((i) => i.itemType === 'Asset').map((i) => i.id);
@@ -670,11 +741,11 @@ async function resolveItemsByIds(ids, publicAnimationIds = []) {
   return resolvedItems;
 }
 
-async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, publicAnimationIds = [], lightPayload = false) {
+async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, publicAnimationIds = [], lightPayload = false, lazyMode = false) {
   const orderedItems = await resolveItemsByIds(ids, publicAnimationIds);
   const filteredItems = filterItemsByExpectedSections(orderedItems, expectedSections);
   const rankedItems = orderItemsBySearchText(filteredItems, searchText);
-  const itemsWithThumbs = await attachThumbnails(rankedItems, thumbSize, skipThumbnails, lightPayload);
+  const itemsWithThumbs = await attachThumbnails(rankedItems, thumbSize, skipThumbnails, lightPayload, lazyMode);
 
   const payloadItems = lightPayload
     ? itemsWithThumbs.map((item) => ({
@@ -708,11 +779,12 @@ async function getItemsByIds(req, res, next) {
     const expectedSections = getExpectedSectionsFromQuery(requestData);
     const skipThumbnails = shouldSkipThumbnails(requestData);
     const lightPayload = shouldUseLightPayload(requestData);
+    const lazyMode = shouldUseLazyThumbnails(requestData);
 
     const orderedItems = await resolveItemsByIds(ids, publicAnimationIds);
     const filteredItems = filterItemsByExpectedSections(orderedItems, expectedSections);
     const rankedItems = orderItemsBySearchText(filteredItems, searchText);
-    const itemsWithThumbs = await attachThumbnails(rankedItems, requestData.thumbSize, skipThumbnails, lightPayload);
+    const itemsWithThumbs = await attachThumbnails(rankedItems, requestData.thumbSize, skipThumbnails, lightPayload, lazyMode);
 
     const payloadItems = lightPayload
       ? itemsWithThumbs.map((item) => ({
@@ -757,12 +829,12 @@ function getCatalogMetadata(req, res) {
   });
 }
 
-async function respondWithSearch(res, params, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false) {
+async function respondWithSearch(res, params, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false, lazyMode = false, backgroundPaging = false, page = 1) {
   const { data: searchResult } = await robloxService.searchCatalog(params);
   const items = (searchResult.data || []).map(normalizeSearchItem);
   const filteredItems = filterItemsByExpectedSections(items, expectedSections);
   const orderedItems = orderItemsBySearchText(filteredItems, searchText);
-  const itemsWithThumbs = await attachThumbnails(orderedItems, thumbSize, skipThumbnails, lightPayload);
+  const itemsWithThumbs = await attachThumbnails(orderedItems, thumbSize, skipThumbnails, lightPayload, lazyMode);
 
   const payloadItems = lightPayload
     ? itemsWithThumbs.map((item) => ({
@@ -783,11 +855,14 @@ async function respondWithSearch(res, params, thumbSize, expectedSections = null
     count: payloadItems.length,
     nextPageCursor: searchResult.nextPageCursor || null,
     previousPageCursor: searchResult.previousPageCursor || null,
+    page,
+    background: backgroundPaging,
+    hasMore: Boolean(searchResult.nextPageCursor),
     items: payloadItems,
   });
 }
 
-async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false) {
+async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false, lazyMode = false, backgroundPaging = false) {
   const pagesData = [];
   const allItems = [];
   const seenIds = new Set();
@@ -815,7 +890,7 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
       seenIds.add(item.id);
       return true;
     });
-    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails, lightPayload);
+    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails, lightPayload, lazyMode);
 
     const payloadItems = lightPayload
       ? itemsWithThumbs.map((item) => ({
@@ -859,8 +934,11 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
     totalCount: flat && desiredItemCount !== null ? Math.min(totalCount, desiredItemCount) : totalCount,
     pages: pagesData.length,
     maxPages,
+    page: getPageNumber(params, 1),
+    background: backgroundPaging,
     nextPageCursor: lastNextPageCursor,
     previousPageCursor: lastPreviousPageCursor,
+    hasMore: Boolean(lastNextPageCursor),
   };
 
   if (flat) {
@@ -885,25 +963,28 @@ async function searchCatalog(req, res, next) {
     const animationIds = parseAnimationIds(req.query);
     const skipThumbnails = shouldSkipThumbnails(req.query);
     const lightPayload = shouldUseLightPayload(req.query);
+    const lazyMode = shouldUseLazyThumbnails(req.query);
+    const backgroundPaging = shouldUseBackgroundPaging(req.query);
     const ids = Array.from(new Set([...(catalogIds || [])]));
 
     if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || [], lightPayload);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || [], lightPayload, lazyMode);
       return;
     }
 
     const params = buildSearchParams(req.query);
-    const maxPages = req.query.maxPages !== undefined ? Number(req.query.maxPages) : 2;
+    const maxPages = req.query.maxPages !== undefined ? Number(req.query.maxPages) : 1;
     const flat = req.query.flat === 'true' || req.query.flat === '1' || req.query.maxPages === undefined;
-    const desiredItemCount = req.query.maxPages === undefined ? 50 : null;
+    const desiredItemCount = req.query.maxPages === undefined ? 20 : null;
+    const page = getPageNumber(req.query, 1);
 
     if (maxPages > 1) {
-      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount, null, searchText, skipThumbnails, lightPayload);
+      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount, null, searchText, skipThumbnails, lightPayload, lazyMode, backgroundPaging);
       return;
     }
 
-    await respondWithSearch(res, params, req.query.thumbSize, null, searchText, skipThumbnails, lightPayload);
+    await respondWithSearch(res, params, req.query.thumbSize, null, searchText, skipThumbnails, lightPayload, lazyMode, backgroundPaging, page);
   } catch (err) {
     next(err);
   }
@@ -977,16 +1058,20 @@ async function searchCatalogByType(req, res, next) {
     const searchText = getSearchText(req.query);
     const catalogIds = parseCatalogIds(req.query);
     const animationIds = parseAnimationIds(req.query);
+    const skipThumbnails = shouldSkipThumbnails(req.query);
     const lightPayload = shouldUseLightPayload(req.query);
+    const lazyMode = shouldUseLazyThumbnails(req.query);
+    const backgroundPaging = shouldUseBackgroundPaging(req.query);
     const expectedSections = getExpectedSectionsForShortcut(type, shortcut);
     const ids = Array.from(new Set([...(catalogIds || [])]));
     if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, false, animationIds || [], lightPayload);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || [], lightPayload, lazyMode);
       return;
     }
 
     const params = buildSearchParams(req.query, shortcut);
-    await respondWithSearch(res, params, req.query.thumbSize, expectedSections, searchText, false, lightPayload);
+    const page = getPageNumber(req.query, 1);
+    await respondWithSearch(res, params, req.query.thumbSize, expectedSections, searchText, skipThumbnails, lightPayload, lazyMode, backgroundPaging, page);
   } catch (err) {
     next(err);
   }
@@ -1058,4 +1143,5 @@ module.exports = {
   parseAnimationIds,
   buildSearchParams,
   buildAvatarPayload,
+  shouldSkipThumbnails,
 };
