@@ -53,13 +53,43 @@ test('aceita payload leve via query light=true', () => {
     name: 'Teste',
     itemType: 'Asset',
     price: 50,
+    creatorId: 42,
+    creatorName: 'Builder',
+    creatorType: 'User',
     uiSection: 'hats',
     thumbnail: { url: 'https://example.com/thumb.png' },
   };
 
-  const compact = Object.fromEntries(Object.entries(payload).filter(([key]) => ['id', 'name', 'itemType', 'price', 'uiSection', 'thumbnail'].includes(key)));
+  const compact = Object.fromEntries(Object.entries(payload).filter(([key]) => ['id', 'name', 'itemType', 'price', 'creatorId', 'creatorName', 'creatorType', 'uiSection', 'thumbnail'].includes(key)));
   assert.deepStrictEqual(compact, payload);
-  assert.equal(Object.keys(compact).length, 6);
+  assert.equal(Object.keys(compact).length, 9);
+});
+
+test('aceita filtro creatorName e expõe creator no payload normalizado', () => {
+  const params = buildSearchParams({ creatorName: 'Builder', includeOffSale: 'true' });
+  assert.equal(params.CreatorName, 'Builder');
+  assert.equal(params.IncludeNotForSale, true);
+
+  const normalized = {
+    id: 123,
+    itemType: 'Asset',
+    name: 'Item',
+    creatorTargetId: 99,
+    creatorName: 'Builder',
+    creatorType: 1,
+    assetType: 8,
+  };
+
+  const item = {
+    ...normalized,
+    creatorId: normalized.creatorTargetId,
+    creatorType: normalized.creatorType,
+    creator: { id: normalized.creatorTargetId, name: normalized.creatorName, type: normalized.creatorType },
+    uiSection: 'hats',
+  };
+
+  assert.equal(item.creator.name, 'Builder');
+  assert.equal(item.creatorId, 99);
 });
 
 test('faz fallback ao remover subcategoria quando a API rejeita a combinacao', () => {

@@ -139,10 +139,15 @@ function buildSearchParams(query, overrides = {}) {
   const includeNotForSale = getQueryParam(query, 'includeNotForSale', 'includeNotForSale', 'includeNotForSale') === 'true' || getQueryParam(query, 'includeNotForSale', 'includeNotForSale', 'includeNotForSale') === '1';
   const assetTypeValue = getQueryParam(query, 'assetType', 'AssetType') !== undefined ? Number(getQueryParam(query, 'assetType', 'AssetType')) : undefined;
   const creatorIdValue = getQueryParam(query, 'creatorId', 'CreatorId', 'creatorTargetId', 'CreatorTargetId');
+  const creatorNameValue = getQueryParam(query, 'creatorName', 'CreatorName');
+  const bundleTypeValue = getQueryParam(query, 'bundleType', 'BundleType', 'bundleTypes', 'BundleTypes');
   const sortValue = getQueryParam(query, 'sort', 'sortType', 'Sort', 'SortType');
   const aggregationValue = getQueryParam(query, 'aggregation', 'sortAggregation', 'Aggregation', 'SortAggregation');
   const limitValue = getQueryParam(query, 'pageSize', 'pageSize', 'limit', 'Limit');
   const cursorValue = getQueryParam(query, 'pageToken', 'pageToken', 'cursor', 'Cursor');
+  const includeOffSaleValue = getQueryParam(query, 'includeOffSale', 'IncludeOffSale', 'includeOffsale', 'IncludeOffsale');
+
+  const normalizedBundleType = bundleTypeValue === undefined || bundleTypeValue === null || bundleTypeValue === '' ? undefined : Number(String(bundleTypeValue).split(',')[0]);
 
   const params = {
     Keyword: getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q'),
@@ -157,11 +162,12 @@ function buildSearchParams(query, overrides = {}) {
       }
       return numericValue;
     })() : undefined,
-    CreatorName: getQueryParam(query, 'creatorName', 'CreatorName') || undefined,
+    CreatorName: creatorNameValue || undefined,
     MinPrice: explicitMinPrice !== undefined ? explicitMinPrice : paid && !free ? 1 : undefined,
     MaxPrice: explicitMaxPrice !== undefined ? explicitMaxPrice : free && !paid ? 0 : undefined,
-    IncludeNotForSale: includeNotForSale || undefined,
+    IncludeNotForSale: includeNotForSale || (includeOffSaleValue !== undefined ? String(includeOffSaleValue).toLowerCase() === 'true' || String(includeOffSaleValue).toLowerCase() === '1' : undefined),
     AssetType: assetTypeValue !== undefined && Number.isInteger(assetTypeValue) ? assetTypeValue : undefined,
+    BundleType: Number.isInteger(normalizedBundleType) ? normalizedBundleType : undefined,
     SortType: overrides.SortType !== undefined ? overrides.SortType : resolveEnum(SORT_TYPE, sortValue, SORT_TYPE.relevance),
     SortAggregation: overrides.SortAggregation !== undefined ? overrides.SortAggregation : resolveEnum(SORT_AGGREGATION, aggregationValue, SORT_AGGREGATION.alltime),
     Limit: resolveLimit(limitValue),
@@ -394,6 +400,10 @@ function normalizeSearchItem(raw) {
   const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
   const publicAnimationId = animationKind ? (raw.animationId || raw.assetId || raw.id) : null;
 
+  const creatorId = raw.creatorTargetId !== undefined ? raw.creatorTargetId : raw.creatorId || null;
+  const creatorName = raw.creatorName || raw.creator || null;
+  const creatorType = raw.creatorType || null;
+
   return {
     id: raw.id,
     name: raw.name,
@@ -409,10 +419,14 @@ function normalizeSearchItem(raw) {
     lowestPrice: raw.lowestPrice !== undefined ? raw.lowestPrice : null,
     favoriteCount: raw.favoriteCount !== undefined ? raw.favoriteCount : null,
     purchaseCount: raw.purchaseCount !== undefined ? raw.purchaseCount : null,
+    creatorId,
+    creatorName,
+    creatorType,
     creator: {
-      id: raw.creatorTargetId !== undefined ? raw.creatorTargetId : null,
-      name: raw.creatorName || null,
-      type: raw.creatorType || null,
+      id: creatorId,
+      name: creatorName,
+      type: creatorType,
+      hasVerifiedBadge: raw.creatorHasVerifiedBadge !== undefined ? raw.creatorHasVerifiedBadge : null,
     },
     genres: raw.genres || [],
     itemStatus: raw.itemStatus || [],
@@ -668,6 +682,9 @@ async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = nul
         name: item.name,
         itemType: item.itemType,
         price: item.price,
+        creatorId: item.creatorId,
+        creatorName: item.creatorName,
+        creatorType: item.creatorType,
         uiSection: item.uiSection,
         thumbnail: item.thumbnail,
       }))
@@ -703,6 +720,9 @@ async function getItemsByIds(req, res, next) {
           name: item.name,
           itemType: item.itemType,
           price: item.price,
+          creatorId: item.creatorId,
+          creatorName: item.creatorName,
+          creatorType: item.creatorType,
           uiSection: item.uiSection,
           thumbnail: item.thumbnail,
         }))
@@ -750,6 +770,9 @@ async function respondWithSearch(res, params, thumbSize, expectedSections = null
         name: item.name,
         itemType: item.itemType,
         price: item.price,
+        creatorId: item.creatorId,
+        creatorName: item.creatorName,
+        creatorType: item.creatorType,
         uiSection: item.uiSection,
         thumbnail: item.thumbnail,
       }))
@@ -800,6 +823,9 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
           name: item.name,
           itemType: item.itemType,
           price: item.price,
+          creatorId: item.creatorId,
+          creatorName: item.creatorName,
+          creatorType: item.creatorType,
           uiSection: item.uiSection,
           thumbnail: item.thumbnail,
         }))

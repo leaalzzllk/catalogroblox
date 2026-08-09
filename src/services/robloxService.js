@@ -91,39 +91,77 @@ async function requestWithRetry(requestFn, context, maxRetries = 3) {
 function getRobloxSearchFallbacks(params) {
   const base = { ...(params || {}) };
   const attempts = [];
+  const seen = new Set();
 
-  if (base.Category !== undefined || base.Subcategory !== undefined) {
-    attempts.push(base);
+  const addAttempt = (attempt) => {
+    const normalized = {};
+    Object.entries(attempt || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        normalized[key] = value;
+      }
+    });
 
-    if (base.Subcategory !== undefined) {
+    const signature = JSON.stringify(
+      Object.keys(normalized)
+        .sort()
+        .map((key) => [key, normalized[key]]),
+    );
+
+    if (!seen.has(signature)) {
+      seen.add(signature);
+      attempts.push(normalized);
+    }
+  };
+
+  const toLowercaseVariants = (attempt) => {
+    const lowered = {};
+    Object.entries(attempt || {}).forEach(([key, value]) => {
+      if (key === 'Category') lowered.category = value;
+      else if (key === 'Subcategory') lowered.subcategory = value;
+      else if (key === 'SortType') lowered.sortType = value;
+      else if (key === 'SortAggregation') lowered.sortAggregation = value;
+      else if (key === 'Limit') lowered.limit = value;
+      else if (key === 'Keyword') lowered.keyword = value;
+      else if (key === 'CreatorName') lowered.creatorName = value;
+      else if (key === 'CreatorTargetId') lowered.creatorTargetId = value;
+      else if (key === 'MinPrice') lowered.minPrice = value;
+      else if (key === 'MaxPrice') lowered.maxPrice = value;
+      else if (key === 'IncludeNotForSale') lowered.includeNotForSale = value;
+      else lowered[key] = value;
+    });
+    return lowered;
+  };
+
+  addAttempt(base);
+  addAttempt(toLowercaseVariants(base));
+
+  if (base.Category !== undefined || base.Subcategory !== undefined || base.category !== undefined || base.subcategory !== undefined) {
+    if (base.Subcategory !== undefined || base.subcategory !== undefined) {
       const withoutSubcategory = { ...base };
       delete withoutSubcategory.Subcategory;
-      attempts.push(withoutSubcategory);
+      delete withoutSubcategory.subcategory;
+      addAttempt(withoutSubcategory);
+      addAttempt(toLowercaseVariants(withoutSubcategory));
     }
 
-    if (base.Category !== undefined) {
+    if (base.Category !== undefined || base.category !== undefined) {
       const withoutCategory = { ...base };
       delete withoutCategory.Category;
-      attempts.push(withoutCategory);
+      delete withoutCategory.category;
+      addAttempt(withoutCategory);
+      addAttempt(toLowercaseVariants(withoutCategory));
     }
 
     const withoutBoth = { ...base };
     delete withoutBoth.Category;
     delete withoutBoth.Subcategory;
-    attempts.push(withoutBoth);
+    delete withoutBoth.category;
+    delete withoutBoth.subcategory;
+    addAttempt(withoutBoth);
+    addAttempt(toLowercaseVariants(withoutBoth));
   }
 
-  const uniqueAttempts = [];
-  const seen = new Set();
-  attempts.forEach((attempt) => {
-    const signature = JSON.stringify(Object.keys(attempt).sort().map((key) => [key, attempt[key]]));
-    if (!seen.has(signature)) {
-      seen.add(signature);
-      uniqueAttempts.push(attempt);
-    }
-  });
-
-  return uniqueAttempts.length > 0 ? uniqueAttempts : [base];
+  return attempts.length > 0 ? attempts : [base];
 }
 
 async function searchCatalog(params) {
