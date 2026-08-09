@@ -88,17 +88,75 @@ async function requestWithRetry(requestFn, context, maxRetries = 3) {
  *
  * Suporta paginacao por cursor nativamente (nextPageCursor / previousPageCursor).
  */
-async function searchCatalog(params) {
-  const cacheKey = buildCacheKey('search', params);
+function getRobloxSearchFallbacks(params) {
+  const base = { ...(params || {}) };
+  const attempts = [];
 
-  const { data, fromCache } = await getOrSet(cacheKey, async () => {
-    return await requestWithRetry(async () => {
-      const res = await http.get(`${ROBLOX_HOSTS.catalog}/v1/search/items/details`, { params });
-      return res.data;
-    }, 'searchCatalog');
+  if (base.Category !== undefined || base.Subcategory !== undefined) {
+    attempts.push(base);
+
+    if (base.Subcategory !== undefined) {
+      const withoutSubcategory = { ...base };
+      delete withoutSubcategory.Subcategory;
+      attempts.push(withoutSubcategory);
+    }
+
+    if (base.Category !== undefined) {
+      const withoutCategory = { ...base };
+      delete withoutCategory.Category;
+      attempts.push(withoutCategory);
+    }
+
+    const withoutBoth = { ...base };
+    delete withoutBoth.Category;
+    delete withoutBoth.Subcategory;
+    attempts.push(withoutBoth);
+  }
+
+  const uniqueAttempts = [];
+  const seen = new Set();
+  attempts.forEach((attempt) => {
+    const signature = JSON.stringify(Object.keys(attempt).sort().map((key) => [key, attempt[key]]));
+    if (!seen.has(signature)) {
+      seen.add(signature);
+      uniqueAttempts.push(attempt);
+    }
   });
 
-  return { data, fromCache };
+  return uniqueAttempts.length > 0 ? uniqueAttempts : [base];
+}
+
+async function searchCatalog(params) {
+  const fallbacks = getRobloxSearchFallbacks(params);
+  let lastError = null;
+
+  for (const attempt of fallbacks) {
+    const cacheKey = buildCacheKey('search', attempt);
+
+    try {
+      const { data, fromCache } = await getOrSet(cacheKey, async () => {
+        return await requestWithRetry(async () => {
+          const res = await http.get(`${ROBLOX_HOSTS.catalog}/v1/search/items/details`, { params: attempt });
+          return res.data;
+        }, 'searchCatalog');
+      });
+
+      return { data, fromCache };
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      lastError = err;
+      const isUnsupportedSelection = message.includes('Category subcategory selection not supported');
+      if (!isUnsupportedSelection) {
+        throw err;
+      }
+    }
+  }
+
+  if (lastError) {
+    throw lastError;
+  }
+
+  return { data: null, fromCache: false };
 }
 
 /**
@@ -170,6 +228,7 @@ async function getBundleThumbnails({ bundleIds, size = '420x420', format = 'Png'
 }
 
 module.exports = {
+  getRobloxSearchFallbacks,
   searchCatalog,
   getItemsDetails,
   getAssetThumbnails,

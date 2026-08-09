@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseAnimationIds, parseCatalogIds, buildSearchParams } = require('../src/controllers/catalogController');
+const { getRobloxSearchFallbacks } = require('../src/services/robloxService');
 const skinService = require('../src/services/skinService');
 
 test('aceita publicAnimationId e publicAnimationIds', () => {
@@ -59,6 +60,14 @@ test('aceita payload leve via query light=true', () => {
   const compact = Object.fromEntries(Object.entries(payload).filter(([key]) => ['id', 'name', 'itemType', 'price', 'uiSection', 'thumbnail'].includes(key)));
   assert.deepStrictEqual(compact, payload);
   assert.equal(Object.keys(compact).length, 6);
+});
+
+test('faz fallback ao remover subcategoria quando a API rejeita a combinacao', () => {
+  const fallbacks = getRobloxSearchFallbacks({ Category: 2, Subcategory: 37, Keyword: 'bundle', Limit: 30, SortType: 0 });
+
+  assert.equal(fallbacks.length >= 2, true);
+  assert.deepStrictEqual(fallbacks[0], { Category: 2, Subcategory: 37, Keyword: 'bundle', Limit: 30, SortType: 0 });
+  assert.equal(fallbacks[1].Subcategory, undefined);
 });
 
 test('equipar e desequipar uma skin para um usuario', () => {

@@ -1,7 +1,7 @@
 {
   "skins": [
     {
-      "code": "64LSI9FR",
+      "code": "UN04GWFO",
       "name": "Cabelo Azul",
       "description": null,
       "creator": null,
@@ -24,10 +24,10 @@
       "emotes": [],
       "animationPacks": [],
       "metadata": {},
-      "createdAt": "2026-08-09T03:01:04.772Z"
+      "createdAt": "2026-08-09T03:25:14.333Z"
     },
     {
-      "code": "M02XQCWW",
+      "code": "UEWHW7XK",
       "name": "Aura",
       "description": null,
       "creator": null,
@@ -50,7 +50,7 @@
       "emotes": [],
       "animationPacks": [],
       "metadata": {},
-      "createdAt": "2026-08-09T03:01:05.807Z"
+      "createdAt": "2026-08-09T03:25:15.022Z"
     }
   ],
   "claims": [],
@@ -60,15 +60,15 @@
       "userId": "user-builder-isolated",
       "inventory": [
         {
-          "code": "64LSI9FR",
+          "code": "UN04GWFO",
           "bodyPart": "hair",
-          "acquiredAt": "2026-08-09T03:01:04.841Z",
+          "acquiredAt": "2026-08-09T03:25:14.340Z",
           "itemType": "avatar"
         }
       ],
       "equipped": {
         "hair": {
-          "code": "64LSI9FR",
+          "code": "UN04GWFO",
           "bodyPart": "hair",
           "itemType": "avatar"
         }
@@ -77,10 +77,10 @@
   ],
   "outfits": [
     {
-      "id": "1786244465296",
+      "id": "1786245914695",
       "name": "Outfit Teste",
       "userId": "user-77",
-      "shareCode": "MVUCFN-UWYV",
+      "shareCode": "GKGA4E-UHWM",
       "items": [
         {
           "code": "ITEM-001",
@@ -94,8 +94,8 @@
         }
       ],
       "favorites": [],
-      "createdAt": "2026-08-09T03:01:05.297Z",
-      "updatedAt": "2026-08-09T03:01:05.300Z"
+      "createdAt": "2026-08-09T03:25:14.695Z",
+      "updatedAt": "2026-08-09T03:25:14.696Z"
     }
   ]
 }
