@@ -2,8 +2,8 @@
 
 const NodeCache = require('node-cache');
 
-const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS, 10) || 300; // 5 min
-const THUMBNAIL_TTL = parseInt(process.env.THUMBNAIL_CACHE_TTL_SECONDS, 10) || 1800; // 30 min
+const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS, 10) || 900; // 15 min
+const THUMBNAIL_TTL = parseInt(process.env.THUMBNAIL_CACHE_TTL_SECONDS, 10) || 3600; // 1 h
 
 // checkperiod menor que o ttl para varrer chaves expiradas com frequencia razoavel
 const cache = new NodeCache({ stdTTL: DEFAULT_TTL, checkperiod: 60, useClones: false });

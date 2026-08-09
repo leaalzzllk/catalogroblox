@@ -1,0 +1,101 @@
+{
+  "skins": [
+    {
+      "code": "64LSI9FR",
+      "name": "Cabelo Azul",
+      "description": null,
+      "creator": null,
+      "price": 0,
+      "currency": "coins",
+      "rarity": "common",
+      "type": "avatar",
+      "category": "hair",
+      "bodyPart": "hair",
+      "tags": [],
+      "isFree": false,
+      "equipped": false,
+      "avatarPreview": null,
+      "equippedBy": [],
+      "assets": [
+        2001
+      ],
+      "bundles": [],
+      "animations": [],
+      "emotes": [],
+      "animationPacks": [],
+      "metadata": {},
+      "createdAt": "2026-08-09T03:01:04.772Z"
+    },
+    {
+      "code": "M02XQCWW",
+      "name": "Aura",
+      "description": null,
+      "creator": null,
+      "price": 0,
+      "currency": "coins",
+      "rarity": "common",
+      "type": "avatar",
+      "category": "avatar",
+      "bodyPart": "avatar",
+      "tags": [],
+      "isFree": false,
+      "equipped": false,
+      "avatarPreview": null,
+      "equippedBy": [],
+      "assets": [
+        123
+      ],
+      "bundles": [],
+      "animations": [],
+      "emotes": [],
+      "animationPacks": [],
+      "metadata": {},
+      "createdAt": "2026-08-09T03:01:05.807Z"
+    }
+  ],
+  "claims": [],
+  "purchases": [],
+  "avatarStates": [
+    {
+      "userId": "user-builder-isolated",
+      "inventory": [
+        {
+          "code": "64LSI9FR",
+          "bodyPart": "hair",
+          "acquiredAt": "2026-08-09T03:01:04.841Z",
+          "itemType": "avatar"
+        }
+      ],
+      "equipped": {
+        "hair": {
+          "code": "64LSI9FR",
+          "bodyPart": "hair",
+          "itemType": "avatar"
+        }
+      }
+    }
+  ],
+  "outfits": [
+    {
+      "id": "1786244465296",
+      "name": "Outfit Teste",
+      "userId": "user-77",
+      "shareCode": "MVUCFN-UWYV",
+      "items": [
+        {
+          "code": "ITEM-001",
+          "bodyPart": "hat",
+          "purchased": false
+        },
+        {
+          "code": "ITEM-002",
+          "bodyPart": "face",
+          "purchased": false
+        }
+      ],
+      "favorites": [],
+      "createdAt": "2026-08-09T03:01:05.297Z",
+      "updatedAt": "2026-08-09T03:01:05.300Z"
+    }
+  ]
+}

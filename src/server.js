@@ -28,6 +28,8 @@ app.get('/', (req, res) => {
     endpoints: {
       'GET /catalog': 'Busca livre no catalogo (keyword, category, subcategory, cursor, limit, sortType...)',
       'GET /catalog/search': 'Busca livre no catalogo (é o mesmo que /catalog)',
+      'GET /catalog/details': 'Resolução rápida em lote por ids, assetIds, bundleIds e publicAnimationIds',
+      'GET /catalog/items': 'Alias de /catalog/details para lookup em lote',
       'GET /catalog/pages': 'Busca paginada atraves de varios cursor pages (use maxPages para limitar)',
       'GET /catalog/all': 'Busca muitas paginas em uma unica resposta agregada (flat)',
       'GET /catalog/filters': 'Retorna categorias e subcategorias disponiveis para filtrar como no Roblox',

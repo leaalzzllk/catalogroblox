@@ -5,7 +5,7 @@ const { ASSET_TYPE_NAMES } = require('../config/constants');
 
 function normalizeItemDetail(raw) {
   const animationTypes = new Set([48, 49, 50, 51, 52, 53, 54, 55, 56]);
-  const isEmote = raw.assetType === 61;
+  const isEmote = raw.assetType === 61 || String(raw.assetTypeName || '').toLowerCase().includes('emote') || String(raw.name || '').toLowerCase().includes('emote');
   const isAnimation = raw.assetType !== undefined && animationTypes.has(raw.assetType);
   const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
   const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;

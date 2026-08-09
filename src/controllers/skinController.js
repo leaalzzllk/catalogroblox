@@ -13,9 +13,16 @@ function formatSkin(skin) {
     rarity: skin.rarity,
     tags: skin.tags,
     isFree: skin.isFree,
+    type: skin.type || 'avatar',
+    category: skin.category || 'avatar',
+    bodyPart: skin.bodyPart || null,
     assets: skin.assets,
     bundles: skin.bundles,
     animations: skin.animations,
+    emotes: skin.emotes || [],
+    animationPacks: skin.animationPacks || [],
+    equipped: Boolean(skin.equipped),
+    avatarPreview: skin.avatarPreview || null,
     metadata: skin.metadata,
     createdAt: skin.createdAt,
   };
@@ -36,6 +43,11 @@ async function createSkin(req, res, next) {
       rarity,
       tags,
       isFree,
+      type,
+      category,
+      bodyPart,
+      equipped,
+      avatarPreview,
     } = req.body;
     if (!name) {
       return res.status(400).json({ error: 'Informe o nome da skin.' });
@@ -54,6 +66,11 @@ async function createSkin(req, res, next) {
       rarity,
       tags,
       isFree,
+      type,
+      category,
+      bodyPart,
+      equipped,
+      avatarPreview,
     });
 
     res.status(201).json(formatSkin(skin));
@@ -81,9 +98,12 @@ async function listSkins(req, res, next) {
       creator: req.query.creator,
       rarity: req.query.rarity,
       tag: req.query.tag,
+      type: req.query.type,
+      category: req.query.category,
       isFree: req.query.isFree === 'true' || req.query.isFree === '1' ? true : req.query.isFree === 'false' || req.query.isFree === '0' ? false : undefined,
       minPrice: req.query.minPrice !== undefined ? Number(req.query.minPrice) : undefined,
       maxPrice: req.query.maxPrice !== undefined ? Number(req.query.maxPrice) : undefined,
+      search: req.query.search || req.query.q || undefined,
     };
 
     const skins = skinService.listSkins(filters);
@@ -131,6 +151,8 @@ async function purchaseSkin(req, res, next) {
         assets: skin.assets,
         bundles: skin.bundles,
         animations: skin.animations,
+        emotes: skin.emotes || [],
+        animationPacks: skin.animationPacks || [],
       },
     });
   } catch (err) {
@@ -170,15 +192,20 @@ async function getSkinItems(req, res, next) {
       assets: skin.assets,
       bundles: skin.bundles,
       animations: skin.animations,
+      emotes: skin.emotes || [],
+      animationPacks: skin.animationPacks || [],
     };
 
     if (details) {
       const robloxService = require('../services/robloxService');
-      const items = [
-        ...skin.assets.map((id) => ({ itemType: 'Asset', id })),
-        ...skin.bundles.map((id) => ({ itemType: 'Bundle', id })),
-        ...skin.animations.map((id) => ({ itemType: 'Asset', id })),
+      const ids = [
+        ...skin.assets,
+        ...skin.bundles,
+        ...skin.animations,
+        ...(skin.emotes || []),
+        ...(skin.animationPacks || []),
       ];
+      const items = ids.map((id) => ({ itemType: 'Asset', id }));
 
       if (items.length > 0) {
         const { data } = await robloxService.getItemsDetails(items);
@@ -195,6 +222,9 @@ async function getSkinItems(req, res, next) {
             name: raw.creatorName || null,
             type: raw.creatorType || null,
           },
+          animationId: raw.animationId || raw.assetId || raw.id || null,
+          publicAnimationId: raw.animationId || raw.assetId || raw.id || null,
+          animationKind: raw.bundleType && String(raw.bundleType).toLowerCase().includes('animation') ? 'animationpack' : raw.assetType === 61 ? 'emote' : null,
           itemStatus: raw.itemStatus || [],
           genres: raw.genres || [],
           itemRestrictions: raw.itemRestrictions || [],
@@ -227,6 +257,202 @@ async function getUserPurchases(req, res, next) {
   }
 }
 
+async function equipSkin(req, res, next) {
+  try {
+    const { userId } = req.body;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId para equipar a skin.' });
+    }
+
+    const result = skinService.equipSkin(req.params.code, userId);
+    if (!result) {
+      return res.status(404).json({ error: 'Skin nao encontrada ou userId invalido.' });
+    }
+
+    res.json({ success: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function unequipSkin(req, res, next) {
+  try {
+    const { userId } = req.body;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId para desequipar a skin.' });
+    }
+
+    const result = skinService.unequipSkin(req.params.code, userId);
+    res.json({ success: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getAvatarInventory(req, res, next) {
+  try {
+    const userId = req.query.userId || req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId.' });
+    }
+
+    const inventory = skinService.listAvatarInventory(userId);
+    res.json({ userId, count: inventory.length, inventory });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getAvatarPreview(req, res, next) {
+  try {
+    const userId = req.query.userId || req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId.' });
+    }
+
+    const preview = skinService.getAvatarPreview(userId);
+    res.json(preview);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getAvatarBuilderState(req, res, next) {
+  try {
+    const userId = req.query.userId || req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId.' });
+    }
+
+    const state = skinService.getAvatarBuilderState(userId);
+    res.json(state);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function equipAvatarItem(req, res, next) {
+  try {
+    const userId = req.body.userId || req.query.userId;
+    const code = req.body.code || req.params.code;
+    const bodyPart = req.body.bodyPart || req.body.bodypart || req.body.slot || req.query.bodyPart;
+
+    if (!userId || !code) {
+      return res.status(400).json({ error: 'Informe userId e code.' });
+    }
+
+    const result = skinService.equipAvatarItem(userId, { code, bodyPart, itemType: req.body.itemType || req.query.itemType || null });
+    res.json({ success: true, item: result, preview: skinService.getAvatarPreview(userId) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function unequipAvatarItem(req, res, next) {
+  try {
+    const userId = req.body.userId || req.query.userId;
+    const bodyPart = req.body.bodyPart || req.body.bodypart || req.body.slot || req.query.bodyPart;
+
+    if (!userId || !bodyPart) {
+      return res.status(400).json({ error: 'Informe userId e bodyPart.' });
+    }
+
+    const result = skinService.unequipAvatarItem(userId, bodyPart);
+    res.json({ success: result, preview: skinService.getAvatarPreview(userId) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createOutfit(req, res, next) {
+  try {
+    const { userId, name, items } = req.body;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId.' });
+    }
+
+    const outfit = skinService.createOutfit({ userId, name, items });
+    res.status(201).json(outfit);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getOutfit(req, res, next) {
+  try {
+    const outfit = skinService.getOutfitByCode(req.params.shareCode || req.query.shareCode);
+    if (!outfit) {
+      return res.status(404).json({ error: 'Outfit nao encontrado.' });
+    }
+
+    res.json(outfit);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function testOutfit(req, res, next) {
+  try {
+    const { userId } = req.body;
+    const result = skinService.testOutfit(req.params.shareCode || req.query.shareCode, userId);
+    if (!result) {
+      return res.status(404).json({ error: 'Outfit nao encontrado.' });
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function purchaseOutfit(req, res, next) {
+  try {
+    const { userId } = req.body;
+    const result = skinService.purchaseOutfit(req.params.shareCode || req.query.shareCode, userId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function favoriteOutfit(req, res, next) {
+  try {
+    const { userId } = req.body;
+    const result = skinService.favoriteOutfit(req.params.shareCode || req.query.shareCode, userId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateOutfit(req, res, next) {
+  try {
+    const { name, items } = req.body;
+    const result = skinService.updateOutfit(req.params.shareCode || req.query.shareCode, { name, items });
+    if (!result) {
+      return res.status(404).json({ error: 'Outfit nao encontrado.' });
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listUserOutfits(req, res, next) {
+  try {
+    const userId = req.query.userId || req.params.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'Informe userId.' });
+    }
+
+    const outfits = skinService.listUserOutfits(userId);
+    res.json({ userId, count: outfits.length, outfits });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   createSkin,
   getSkin,
@@ -236,4 +462,18 @@ module.exports = {
   getSkinItems,
   getUserSkins,
   getUserPurchases,
+  equipSkin,
+  unequipSkin,
+  getAvatarInventory,
+  getAvatarPreview,
+  getAvatarBuilderState,
+  equipAvatarItem,
+  unequipAvatarItem,
+  createOutfit,
+  getOutfit,
+  testOutfit,
+  purchaseOutfit,
+  favoriteOutfit,
+  updateOutfit,
+  listUserOutfits,
 };

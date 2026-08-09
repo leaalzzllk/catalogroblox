@@ -4,7 +4,7 @@ const axios = require('axios');
 const { ROBLOX_HOSTS } = require('../config/constants');
 const { getOrSet, getOrSetThumbnail } = require('./cacheService');
 
-const TIMEOUT = parseInt(process.env.ROBLOX_REQUEST_TIMEOUT_MS, 10) || 10000;
+const TIMEOUT = parseInt(process.env.ROBLOX_REQUEST_TIMEOUT_MS, 10) || 4000;
 
 const http = axios.create({
   timeout: TIMEOUT,

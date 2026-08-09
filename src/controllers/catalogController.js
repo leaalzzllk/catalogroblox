@@ -55,11 +55,37 @@ function parseNumericIds(query, keys) {
 }
 
 function parseCatalogIds(query) {
-  return parseNumericIds(query, ['ids', 'Ids', 'id', 'Id']);
+  return parseNumericIds(query, [
+    'ids',
+    'Ids',
+    'id',
+    'Id',
+    'assetId',
+    'assetIds',
+    'AssetId',
+    'AssetIds',
+    'bundleId',
+    'bundleIds',
+    'BundleId',
+    'BundleIds',
+    'itemId',
+    'itemIds',
+    'ItemId',
+    'ItemIds',
+    'animationPackId',
+    'animationPackIds',
+    'animationPackId',
+    'animationBundleId',
+    'animationBundleIds',
+    'AnimationPackId',
+    'AnimationPackIds',
+    'AnimationBundleId',
+    'AnimationBundleIds',
+  ]);
 }
 
 function parseAnimationIds(query) {
-  return parseNumericIds(query, ['animationIds', 'animationids', 'animationId', 'animationid', 'AnimationIds', 'AnimationId']);
+  return parseNumericIds(query, ['animationIds', 'animationids', 'animationId', 'animationid', 'AnimationIds', 'AnimationId', 'publicAnimationIds', 'publicAnimationId', 'PublicAnimationIds', 'PublicAnimationId']);
 }
 
 function getSearchText(query) {
@@ -68,6 +94,10 @@ function getSearchText(query) {
 
 function shouldSkipThumbnails(query) {
   return getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === 'true' || getQueryParam(query, 'skipThumbnails', 'skipthumbs', 'skipThumbs') === '1';
+}
+
+function shouldUseLightPayload(query) {
+  return getQueryParam(query, 'light', 'Light') === 'true' || getQueryParam(query, 'light', 'Light') === '1';
 }
 
 function orderItemsBySearchText(items, searchText) {
@@ -104,22 +134,38 @@ function buildSearchParams(query, overrides = {}) {
   const subcategoryValue = getQueryParam(query, 'subcategory', 'Subcategory', 'subcategoryName', 'subcategoryname');
   const paid = getQueryParam(query, 'paid', 'Paid') === 'true' || getQueryParam(query, 'paid', 'Paid') === '1';
   const free = getQueryParam(query, 'free', 'Free') === 'true' || getQueryParam(query, 'free', 'Free') === '1';
-  const explicitMinPrice = getQueryParam(query, 'minPrice', 'MinPrice') !== undefined ? Number(getQueryParam(query, 'minPrice', 'MinPrice')) : undefined;
-  const explicitMaxPrice = getQueryParam(query, 'maxPrice', 'MaxPrice') !== undefined ? Number(getQueryParam(query, 'maxPrice', 'MaxPrice')) : undefined;
+  const explicitMinPrice = getQueryParam(query, 'minPrice', 'MinPrice', 'priceMin') !== undefined ? Number(getQueryParam(query, 'minPrice', 'MinPrice', 'priceMin')) : undefined;
+  const explicitMaxPrice = getQueryParam(query, 'maxPrice', 'MaxPrice', 'priceMax') !== undefined ? Number(getQueryParam(query, 'maxPrice', 'MaxPrice', 'priceMax')) : undefined;
+  const includeNotForSale = getQueryParam(query, 'includeNotForSale', 'includeNotForSale', 'includeNotForSale') === 'true' || getQueryParam(query, 'includeNotForSale', 'includeNotForSale', 'includeNotForSale') === '1';
+  const assetTypeValue = getQueryParam(query, 'assetType', 'AssetType') !== undefined ? Number(getQueryParam(query, 'assetType', 'AssetType')) : undefined;
+  const creatorIdValue = getQueryParam(query, 'creatorId', 'CreatorId', 'creatorTargetId', 'CreatorTargetId');
+  const sortValue = getQueryParam(query, 'sort', 'sortType', 'Sort', 'SortType');
+  const aggregationValue = getQueryParam(query, 'aggregation', 'sortAggregation', 'Aggregation', 'SortAggregation');
+  const limitValue = getQueryParam(query, 'pageSize', 'pageSize', 'limit', 'Limit');
+  const cursorValue = getQueryParam(query, 'pageToken', 'pageToken', 'cursor', 'Cursor');
 
   const params = {
     Keyword: getQueryParam(query, 'keyword', 'Keyword', 'q', 'Q'),
     Category: categoryValue !== undefined ? resolveEnum(CATEGORY, categoryValue, undefined) : undefined,
     Subcategory: overrides.subcategory !== undefined ? overrides.subcategory : subcategoryValue !== undefined ? resolveEnum(SUBCATEGORY, subcategoryValue, undefined) : undefined,
-    CreatorTargetId: getQueryParam(query, 'creatorTargetId', 'CreatorTargetId') ? Number(getQueryParam(query, 'creatorTargetId', 'CreatorTargetId')) : undefined,
-    CreatorType: getQueryParam(query, 'creatorType', 'CreatorType') ? (Number.isNaN(Number(getQueryParam(query, 'creatorType', 'CreatorType'))) ? (getQueryParam(query, 'creatorType', 'CreatorType').toLowerCase() === 'group' ? 2 : 1) : Number(getQueryParam(query, 'creatorType', 'CreatorType'))) : undefined,
+    CreatorTargetId: creatorIdValue !== undefined ? Number(creatorIdValue) : (getQueryParam(query, 'creatorTargetId', 'CreatorTargetId') ? Number(getQueryParam(query, 'creatorTargetId', 'CreatorTargetId')) : undefined),
+    CreatorType: getQueryParam(query, 'creatorType', 'CreatorType') ? (() => {
+      const creatorTypeValue = String(getQueryParam(query, 'creatorType', 'CreatorType'));
+      const numericValue = Number(creatorTypeValue);
+      if (Number.isNaN(numericValue)) {
+        return creatorTypeValue.toLowerCase() === 'group' ? 2 : 1;
+      }
+      return numericValue;
+    })() : undefined,
     CreatorName: getQueryParam(query, 'creatorName', 'CreatorName') || undefined,
     MinPrice: explicitMinPrice !== undefined ? explicitMinPrice : paid && !free ? 1 : undefined,
     MaxPrice: explicitMaxPrice !== undefined ? explicitMaxPrice : free && !paid ? 0 : undefined,
-    SortType: overrides.SortType !== undefined ? overrides.SortType : resolveEnum(SORT_TYPE, getQueryParam(query, 'sortType', 'SortType'), SORT_TYPE.relevance),
-    SortAggregation: overrides.SortAggregation !== undefined ? overrides.SortAggregation : resolveEnum(SORT_AGGREGATION, getQueryParam(query, 'sortAggregation', 'SortAggregation'), SORT_AGGREGATION.alltime),
-    Limit: resolveLimit(getQueryParam(query, 'limit', 'Limit')),
-    Cursor: getQueryParam(query, 'cursor', 'Cursor'),
+    IncludeNotForSale: includeNotForSale || undefined,
+    AssetType: assetTypeValue !== undefined && Number.isInteger(assetTypeValue) ? assetTypeValue : undefined,
+    SortType: overrides.SortType !== undefined ? overrides.SortType : resolveEnum(SORT_TYPE, sortValue, SORT_TYPE.relevance),
+    SortAggregation: overrides.SortAggregation !== undefined ? overrides.SortAggregation : resolveEnum(SORT_AGGREGATION, aggregationValue, SORT_AGGREGATION.alltime),
+    Limit: resolveLimit(limitValue),
+    Cursor: cursorValue,
   };
 
   if (overrides.category !== undefined && params.Category === undefined) {
@@ -139,8 +185,8 @@ function buildSearchParams(query, overrides = {}) {
  * Assets e Bundles usam endpoints de thumbnail diferentes no Roblox,
  * entao separamos os ids por itemType antes de buscar.
  */
-async function attachThumbnails(items, thumbSize, skipThumbnails = false) {
-  if (skipThumbnails) {
+async function attachThumbnails(items, thumbSize, skipThumbnails = false, preferLight = false) {
+  if (skipThumbnails || preferLight) {
     return items.map((item) => ({ ...item, thumbnail: null }));
   }
 
@@ -342,7 +388,7 @@ function getUiGroup(section) {
 function normalizeSearchItem(raw) {
   const section = getUiSection(raw);
   const animationAssetTypes = new Set([48, 49, 50, 51, 52, 53, 54, 55, 56]);
-  const isEmote = raw.assetType === 61;
+  const isEmote = raw.assetType === 61 || String(raw.assetTypeName || '').toLowerCase().includes('emote') || String(raw.name || '').toLowerCase().includes('emote');
   const isAnimation = raw.assetType !== undefined && animationAssetTypes.has(raw.assetType);
   const isAnimationBundle = raw.bundleType !== undefined && String(raw.bundleType).toLowerCase().includes('animation');
   const animationKind = isAnimationBundle ? 'animationpack' : isEmote ? 'emote' : isAnimation ? 'animation' : null;
@@ -470,58 +516,255 @@ function filterItemsByExpectedSections(items, expectedSections) {
   return items.filter((item) => expected.has(item.uiSection));
 }
 
-async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false) {
-  const requestedItems = ids.flatMap((id) => [
-    { itemType: 'Asset', id },
-    { itemType: 'Bundle', id },
-  ]);
+function normalizeRequestedId(value) {
+  const numeric = Number(value);
+  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+}
 
-  const { data } = await robloxService.getItemsDetails(requestedItems);
-  const rawItems = Array.isArray(data.data) ? data.data : [];
-  const itemByIdType = new Map();
+function buildAvatarPayload(equippedItems = {}) {
+  const slots = {
+    hat: 'hat',
+    hair: 'hair',
+    face: 'face',
+    torso: 'torso',
+    animation: 'animation',
+    emote: 'emote',
+    shirt: 'shirt',
+    pants: 'pants',
+  };
 
-  rawItems.forEach((raw) => {
-    const key = `${raw.itemType}:${raw.id}`;
-    if (!itemByIdType.has(key)) {
-      itemByIdType.set(key, raw);
+  const equipped = Object.fromEntries(
+    Object.entries(slots)
+      .filter(([slot]) => equippedItems[slot] !== undefined)
+      .map(([slot, label]) => [label, { id: equippedItems[slot], slot: label, type: label }]),
+  );
+
+  return {
+    equipped,
+    summary: {
+      totalEquipped: Object.keys(equipped).length,
+      slots: Object.keys(equipped),
+    },
+  };
+}
+
+function matchesRequestedAnimationId(item, requestedAnimationIds) {
+  if (!requestedAnimationIds || requestedAnimationIds.length === 0) {
+    return false;
+  }
+
+  const candidates = [
+    item.publicAnimationId,
+    item.animationId,
+    item.roblox && item.roblox.animationId,
+    item.roblox && item.roblox.assetId,
+    item.id,
+  ].filter((value) => value !== undefined && value !== null && value !== '');
+
+  return candidates.some((candidate) => requestedAnimationIds.includes(normalizeRequestedId(candidate)));
+}
+
+async function resolveItemsByIds(ids, publicAnimationIds = []) {
+  const normalizedIds = Array.from(new Set((ids || []).map(normalizeRequestedId).filter(Boolean)));
+  const normalizedPublicAnimationIds = Array.from(new Set((publicAnimationIds || []).map(normalizeRequestedId).filter(Boolean)));
+
+  const resolvedItems = [];
+  const seenItemKeys = new Set();
+
+  const addResolvedItem = (raw) => {
+    if (!raw) {
+      return;
     }
+
+    const item = normalizeSearchItem(raw);
+    const itemKey = `${item.itemType}:${item.id}`;
+    if (!seenItemKeys.has(itemKey)) {
+      seenItemKeys.add(itemKey);
+      resolvedItems.push(item);
+    }
+  };
+
+  if (normalizedIds.length > 0) {
+    const requestedItems = normalizedIds.flatMap((id) => [
+      { itemType: 'Asset', id },
+      { itemType: 'Bundle', id },
+    ]);
+
+    const { data } = await robloxService.getItemsDetails(requestedItems);
+    const rawItems = Array.isArray(data.data) ? data.data : [];
+    const itemByIdType = new Map();
+
+    rawItems.forEach((raw) => {
+      const key = `${raw.itemType}:${raw.id}`;
+      if (!itemByIdType.has(key)) {
+        itemByIdType.set(key, raw);
+      }
+    });
+
+    normalizedIds.forEach((id) => {
+      const assetKey = `Asset:${id}`;
+      const bundleKey = `Bundle:${id}`;
+      const selected = itemByIdType.get(assetKey) || itemByIdType.get(bundleKey);
+      if (selected) {
+        addResolvedItem(selected);
+      }
+    });
+  }
+
+  if (normalizedPublicAnimationIds.length === 0) {
+    return resolvedItems;
+  }
+
+  const unresolvedAnimationIds = normalizedPublicAnimationIds.filter((requestedId) => !resolvedItems.some((item) => {
+    const candidates = [
+      item.publicAnimationId,
+      item.animationId,
+      item.roblox && item.roblox.animationId,
+      item.roblox && item.roblox.assetId,
+      item.id,
+    ].filter((value) => value !== undefined && value !== null && value !== '');
+
+    return candidates.some((candidate) => Number(candidate) === requestedId);
+  }));
+
+  if (unresolvedAnimationIds.length === 0) {
+    return resolvedItems;
+  }
+
+  const animationLookupItems = unresolvedAnimationIds.map((id) => ({ itemType: 'Asset', id }));
+  const { data: resolvedAnimationData } = await robloxService.getItemsDetails(animationLookupItems);
+  const animationItems = Array.isArray(resolvedAnimationData.data) ? resolvedAnimationData.data : [];
+
+  animationItems.forEach(addResolvedItem);
+
+  if (animationItems.length === unresolvedAnimationIds.length) {
+    return resolvedItems;
+  }
+
+  const { data: searchResult } = await robloxService.searchCatalog({
+    Category: CATEGORY.avataranimations,
+    Subcategory: SUBCATEGORY.avataranimations,
+    Limit: 100,
+    SortType: SORT_TYPE.relevance,
+    SortAggregation: SORT_AGGREGATION.alltime,
   });
 
-  const orderedItems = ids.flatMap((id) => {
-    const assetKey = `Asset:${id}`;
-    const bundleKey = `Bundle:${id}`;
-    const selected = itemByIdType.get(assetKey) || itemByIdType.get(bundleKey);
-    return selected ? [normalizeSearchItem(selected)] : [];
-  });
+  const fallbackItems = (searchResult.data || []).map(normalizeSearchItem).filter((item) => matchesRequestedAnimationId(item, unresolvedAnimationIds));
 
+  fallbackItems.forEach(addResolvedItem);
+
+  return resolvedItems;
+}
+
+async function respondWithItemsByIds(res, ids, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, publicAnimationIds = [], lightPayload = false) {
+  const orderedItems = await resolveItemsByIds(ids, publicAnimationIds);
   const filteredItems = filterItemsByExpectedSections(orderedItems, expectedSections);
   const rankedItems = orderItemsBySearchText(filteredItems, searchText);
-  const itemsWithThumbs = await attachThumbnails(rankedItems, thumbSize, skipThumbnails);
+  const itemsWithThumbs = await attachThumbnails(rankedItems, thumbSize, skipThumbnails, lightPayload);
+
+  const payloadItems = lightPayload
+    ? itemsWithThumbs.map((item) => ({
+        id: item.id,
+        name: item.name,
+        itemType: item.itemType,
+        price: item.price,
+        uiSection: item.uiSection,
+        thumbnail: item.thumbnail,
+      }))
+    : itemsWithThumbs;
 
   res.json({
     keyword: null,
-    count: itemsWithThumbs.length,
-    items: itemsWithThumbs,
+    count: payloadItems.length,
+    items: payloadItems,
   });
 }
 
-async function respondWithSearch(res, params, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false) {
+async function getItemsByIds(req, res, next) {
+  try {
+    const requestData = { ...(req.body || {}), ...(req.query || {}) };
+    const searchText = getSearchText(requestData);
+    const catalogIds = parseCatalogIds(requestData);
+    const animationIds = parseAnimationIds(requestData);
+    const ids = Array.from(new Set([...(catalogIds || [])]));
+    const publicAnimationIds = animationIds || [];
+    const expectedSections = getExpectedSectionsFromQuery(requestData);
+    const skipThumbnails = shouldSkipThumbnails(requestData);
+    const lightPayload = shouldUseLightPayload(requestData);
+
+    const orderedItems = await resolveItemsByIds(ids, publicAnimationIds);
+    const filteredItems = filterItemsByExpectedSections(orderedItems, expectedSections);
+    const rankedItems = orderItemsBySearchText(filteredItems, searchText);
+    const itemsWithThumbs = await attachThumbnails(rankedItems, requestData.thumbSize, skipThumbnails, lightPayload);
+
+    const payloadItems = lightPayload
+      ? itemsWithThumbs.map((item) => ({
+          id: item.id,
+          name: item.name,
+          itemType: item.itemType,
+          price: item.price,
+          uiSection: item.uiSection,
+          thumbnail: item.thumbnail,
+        }))
+      : itemsWithThumbs;
+
+    res.json({
+      keyword: null,
+      count: payloadItems.length,
+      items: payloadItems,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+function getCatalogMetadata(req, res) {
+  const sections = CATALOG_UI_SECTIONS;
+  res.json({
+    categories: Object.entries(CATEGORY).map(([name, id]) => ({ name, id })),
+    subcategories: Object.entries(SUBCATEGORY).map(([name, id]) => ({ name, id })),
+    sortTypes: Object.entries(SORT_TYPE).map(([name, id]) => ({ name, id })),
+    sortAggregations: Object.entries(SORT_AGGREGATION).map(([name, id]) => ({ name, id })),
+    assetTypes: Object.entries(ASSET_TYPE_NAMES).map(([id, name]) => ({ id: Number(id), name })),
+    sections,
+    shortcuts: Object.entries(CATALOG_TYPE_SHORTCUTS).map(([type, value]) => ({
+      type,
+      category: value.category,
+      subcategory: value.subcategory,
+      route: value.route,
+      query: value.query,
+    })),
+  });
+}
+
+async function respondWithSearch(res, params, thumbSize, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false) {
   const { data: searchResult } = await robloxService.searchCatalog(params);
   const items = (searchResult.data || []).map(normalizeSearchItem);
   const filteredItems = filterItemsByExpectedSections(items, expectedSections);
   const orderedItems = orderItemsBySearchText(filteredItems, searchText);
-  const itemsWithThumbs = await attachThumbnails(orderedItems, thumbSize, skipThumbnails);
+  const itemsWithThumbs = await attachThumbnails(orderedItems, thumbSize, skipThumbnails, lightPayload);
+
+  const payloadItems = lightPayload
+    ? itemsWithThumbs.map((item) => ({
+        id: item.id,
+        name: item.name,
+        itemType: item.itemType,
+        price: item.price,
+        uiSection: item.uiSection,
+        thumbnail: item.thumbnail,
+      }))
+    : itemsWithThumbs;
 
   res.json({
     keyword: searchResult.keyword || params.Keyword || null,
-    count: itemsWithThumbs.length,
+    count: payloadItems.length,
     nextPageCursor: searchResult.nextPageCursor || null,
     previousPageCursor: searchResult.previousPageCursor || null,
-    items: itemsWithThumbs,
+    items: payloadItems,
   });
 }
 
-async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null, searchText = null, skipThumbnails = false) {
+async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat = false, desiredItemCount = null, expectedSections = null, searchText = null, skipThumbnails = false, lightPayload = false) {
   const pagesData = [];
   const allItems = [];
   const seenIds = new Set();
@@ -549,20 +792,31 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
       seenIds.add(item.id);
       return true;
     });
-    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails);
+    const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails, lightPayload);
+
+    const payloadItems = lightPayload
+      ? itemsWithThumbs.map((item) => ({
+          id: item.id,
+          name: item.name,
+          itemType: item.itemType,
+          price: item.price,
+          uiSection: item.uiSection,
+          thumbnail: item.thumbnail,
+        }))
+      : itemsWithThumbs;
 
     pagesData.push({
       page: page + 1,
-      count: itemsWithThumbs.length,
+      count: payloadItems.length,
       nextPageCursor: searchResult.nextPageCursor || null,
       previousPageCursor: searchResult.previousPageCursor || null,
-      items: itemsWithThumbs,
+      items: payloadItems,
     });
 
     totalCount += itemsWithThumbs.length;
 
     if (flat) {
-      allItems.push(...itemsWithThumbs);
+      allItems.push(...payloadItems);
     }
 
     lastNextPageCursor = searchResult.nextPageCursor || null;
@@ -604,11 +858,12 @@ async function searchCatalog(req, res, next) {
     const catalogIds = parseCatalogIds(req.query);
     const animationIds = parseAnimationIds(req.query);
     const skipThumbnails = shouldSkipThumbnails(req.query);
-    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
+    const lightPayload = shouldUseLightPayload(req.query);
+    const ids = Array.from(new Set([...(catalogIds || [])]));
 
-    if (ids.length > 0) {
+    if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || [], lightPayload);
       return;
     }
 
@@ -618,11 +873,11 @@ async function searchCatalog(req, res, next) {
     const desiredItemCount = req.query.maxPages === undefined ? 50 : null;
 
     if (maxPages > 1) {
-      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount, null, searchText, skipThumbnails);
+      await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, desiredItemCount, null, searchText, skipThumbnails, lightPayload);
       return;
     }
 
-    await respondWithSearch(res, params, req.query.thumbSize, null, searchText, skipThumbnails);
+    await respondWithSearch(res, params, req.query.thumbSize, null, searchText, skipThumbnails, lightPayload);
   } catch (err) {
     next(err);
   }
@@ -631,19 +886,22 @@ async function searchCatalog(req, res, next) {
 async function searchCatalogPages(req, res, next) {
   try {
     const searchText = getSearchText(req.query);
-    const ids = parseIds(req.query);
+    const catalogIds = parseCatalogIds(req.query);
+    const animationIds = parseAnimationIds(req.query);
+    const lightPayload = shouldUseLightPayload(req.query);
+    const ids = Array.from(new Set([...(catalogIds || [])]));
     const skipThumbnails = shouldSkipThumbnails(req.query);
 
-    if (ids) {
+    if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || []);
       return;
     }
 
     const params = buildSearchParams(req.query);
     const maxPages = Number(req.query.maxPages) || 5;
     const flat = req.query.flat === 'true' || req.query.flat === '1';
-    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, null, null, searchText, skipThumbnails);
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, null, null, searchText, skipThumbnails, lightPayload);
   } catch (err) {
     next(err);
   }
@@ -655,17 +913,18 @@ async function searchCatalogAll(req, res, next) {
     const catalogIds = parseCatalogIds(req.query);
     const animationIds = parseAnimationIds(req.query);
     const skipThumbnails = shouldSkipThumbnails(req.query);
-    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
+    const lightPayload = shouldUseLightPayload(req.query);
+    const ids = Array.from(new Set([...(catalogIds || [])]));
 
-    if (ids.length > 0) {
+    if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
       const expectedSections = getExpectedSectionsFromQuery(req.query);
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails);
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, skipThumbnails, animationIds || [], lightPayload);
       return;
     }
 
     const params = buildSearchParams(req.query);
     const maxPages = Number(req.query.maxPages) || 10;
-    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true, null, null, searchText, skipThumbnails);
+    await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true, null, null, searchText, skipThumbnails, lightPayload);
   } catch (err) {
     next(err);
   }
@@ -692,15 +951,16 @@ async function searchCatalogByType(req, res, next) {
     const searchText = getSearchText(req.query);
     const catalogIds = parseCatalogIds(req.query);
     const animationIds = parseAnimationIds(req.query);
+    const lightPayload = shouldUseLightPayload(req.query);
     const expectedSections = getExpectedSectionsForShortcut(type, shortcut);
-    const ids = Array.from(new Set([...(catalogIds || []), ...(animationIds || [])]));
-    if (ids.length > 0) {
-      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText);
+    const ids = Array.from(new Set([...(catalogIds || [])]));
+    if (ids.length > 0 || (animationIds && animationIds.length > 0)) {
+      await respondWithItemsByIds(res, ids, req.query.thumbSize, expectedSections, searchText, false, animationIds || [], lightPayload);
       return;
     }
 
     const params = buildSearchParams(req.query, shortcut);
-    await respondWithSearch(res, params, req.query.thumbSize, expectedSections, searchText);
+    await respondWithSearch(res, params, req.query.thumbSize, expectedSections, searchText, false, lightPayload);
   } catch (err) {
     next(err);
   }
@@ -762,8 +1022,14 @@ module.exports = {
   searchCatalogByType,
   searchCatalogPages,
   searchCatalogAll,
+  getItemsByIds,
   listCatalogTypes,
   listCatalogSections,
   listCatalogStore,
   listCatalogFilters,
+  getCatalogMetadata,
+  parseCatalogIds,
+  parseAnimationIds,
+  buildSearchParams,
+  buildAvatarPayload,
 };
