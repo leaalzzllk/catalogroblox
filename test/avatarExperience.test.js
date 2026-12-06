@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+require('../test-support/isolatedSkinStore');
 const skinService = require('../src/services/skinService');
 
 test('favorita, edita e lista outfits do usuario', () => {

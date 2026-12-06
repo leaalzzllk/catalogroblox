@@ -1,12 +1,43 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAnimationIds, parseCatalogIds, buildSearchParams } = require('../src/controllers/catalogController');
+require('../test-support/isolatedSkinStore');
+const {
+  parseAnimationIds,
+  parseCatalogIds,
+  buildSearchParams,
+  listCatalogSections,
+  listCatalogStore,
+  listCatalogFilters,
+  getCatalogMetadata,
+} = require('../src/controllers/catalogController');
 const { getRobloxSearchFallbacks } = require('../src/services/robloxService');
 const skinService = require('../src/services/skinService');
 
 test('aceita publicAnimationId e publicAnimationIds', () => {
   assert.deepStrictEqual(parseAnimationIds({ publicAnimationId: '123,456' }), [123, 456]);
   assert.deepStrictEqual(parseAnimationIds({ publicAnimationIds: '999' }), [999]);
+});
+
+test('rotas de descoberta do catalogo retornam as secoes sem erro', () => {
+  const response = {
+    json(body) {
+      this.body = body;
+    },
+  };
+
+  listCatalogSections({}, response);
+  assert.ok(Array.isArray(response.body.sections));
+  assert.ok(response.body.sections.length > 0);
+
+  listCatalogStore({}, response);
+  assert.ok(Array.isArray(response.body.sections));
+  assert.ok(Array.isArray(response.body.shortcuts));
+
+  listCatalogFilters({}, response);
+  assert.ok(Array.isArray(response.body.sections));
+
+  getCatalogMetadata({}, response);
+  assert.ok(Array.isArray(response.body.sections));
 });
 
 test('aceita aliases de assetId e bundleId para lookup por ids', () => {

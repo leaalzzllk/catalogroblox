@@ -398,6 +398,7 @@ module.exports = {
   SORT_AGGREGATION,
   VALID_LIMITS,
   ASSET_TYPE_NAMES,
+  CATALOG_UI_SECTIONS,
   ROBLOX_HOSTS: {
     catalog: 'https://catalog.roblox.com',
     thumbnails: 'https://thumbnails.roblox.com',

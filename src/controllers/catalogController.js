@@ -5,11 +5,14 @@ const {
   CATEGORY,
   SUBCATEGORY,
   CATALOG_TYPE_SHORTCUTS,
+  CATALOG_UI_SECTIONS,
   SORT_TYPE,
   SORT_AGGREGATION,
   ASSET_TYPE_NAMES,
   VALID_LIMITS,
 } = require('../config/constants');
+
+const MAX_CATALOG_PAGES = Math.max(1, Number.parseInt(process.env.MAX_CATALOG_PAGES, 10) || 10);
 
 function getQueryParam(query, ...keys) {
   for (const key of keys) {
@@ -866,6 +869,7 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
   const pagesData = [];
   const allItems = [];
   const seenIds = new Set();
+  const seenCursors = new Set();
   let cursor = params.Cursor || null;
   let totalCount = 0;
   let lastNextPageCursor = null;
@@ -874,6 +878,10 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
   for (let page = 0; page < maxPages; page += 1) {
     const pageParams = { ...params };
     if (cursor !== null) {
+      if (seenCursors.has(cursor)) {
+        break;
+      }
+      seenCursors.add(cursor);
       pageParams.Cursor = cursor;
     } else {
       delete pageParams.Cursor;
@@ -884,12 +892,17 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
     const filteredItems = filterItemsByExpectedSections(items, expectedSections);
     const orderedItems = orderItemsBySearchText(filteredItems, searchText);
     const uniqueItems = orderedItems.filter((item) => {
-      if (seenIds.has(item.id)) {
+      const itemKey = `${item.itemType || 'unknown'}:${item.id}`;
+      if (seenIds.has(itemKey)) {
         return false;
       }
-      seenIds.add(item.id);
+      seenIds.add(itemKey);
       return true;
     });
+    const sourceNextPageCursor = searchResult.nextPageCursor || null;
+    const nextPageCursor = sourceNextPageCursor && !seenCursors.has(sourceNextPageCursor)
+      ? sourceNextPageCursor
+      : null;
     const itemsWithThumbs = await attachThumbnails(uniqueItems, thumbSize, skipThumbnails, lightPayload, lazyMode);
 
     const payloadItems = lightPayload
@@ -909,7 +922,7 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
     pagesData.push({
       page: page + 1,
       count: payloadItems.length,
-      nextPageCursor: searchResult.nextPageCursor || null,
+      nextPageCursor,
       previousPageCursor: searchResult.previousPageCursor || null,
       items: payloadItems,
     });
@@ -920,20 +933,21 @@ async function respondWithSearchPages(res, params, thumbSize, maxPages = 5, flat
       allItems.push(...payloadItems);
     }
 
-    lastNextPageCursor = searchResult.nextPageCursor || null;
     lastPreviousPageCursor = searchResult.previousPageCursor || null;
 
-    if (!searchResult.nextPageCursor) {
+    if (!nextPageCursor) {
+      lastNextPageCursor = null;
       break;
     }
-    cursor = searchResult.nextPageCursor;
+    lastNextPageCursor = nextPageCursor;
+    cursor = nextPageCursor;
   }
 
   const response = {
     keyword: params.Keyword || params.keyword || params.q || null,
     totalCount: flat && desiredItemCount !== null ? Math.min(totalCount, desiredItemCount) : totalCount,
     pages: pagesData.length,
-    maxPages,
+    maxPages: Math.min(maxPages, MAX_CATALOG_PAGES),
     page: getPageNumber(params, 1),
     background: backgroundPaging,
     nextPageCursor: lastNextPageCursor,
@@ -974,7 +988,9 @@ async function searchCatalog(req, res, next) {
     }
 
     const params = buildSearchParams(req.query);
-    const maxPages = req.query.maxPages !== undefined ? Number(req.query.maxPages) : 1;
+    const maxPages = req.query.maxPages !== undefined
+      ? Math.min(MAX_CATALOG_PAGES, Math.max(0, Math.floor(Number(req.query.maxPages) || 0)))
+      : 1;
     const flat = req.query.flat === 'true' || req.query.flat === '1' || req.query.maxPages === undefined;
     const desiredItemCount = req.query.maxPages === undefined ? 20 : null;
     const page = getPageNumber(req.query, 1);
@@ -1006,7 +1022,7 @@ async function searchCatalogPages(req, res, next) {
     }
 
     const params = buildSearchParams(req.query);
-    const maxPages = Number(req.query.maxPages) || 5;
+    const maxPages = Math.min(MAX_CATALOG_PAGES, Math.max(1, Math.floor(Number(req.query.maxPages) || 5)));
     const flat = req.query.flat === 'true' || req.query.flat === '1';
     await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, flat, null, null, searchText, skipThumbnails, lightPayload);
   } catch (err) {
@@ -1030,7 +1046,7 @@ async function searchCatalogAll(req, res, next) {
     }
 
     const params = buildSearchParams(req.query);
-    const maxPages = Number(req.query.maxPages) || 10;
+    const maxPages = Math.min(MAX_CATALOG_PAGES, Math.max(1, Math.floor(Number(req.query.maxPages) || 10)));
     await respondWithSearchPages(res, params, req.query.thumbSize, maxPages, true, null, null, searchText, skipThumbnails, lightPayload);
   } catch (err) {
     next(err);
@@ -1144,4 +1160,5 @@ module.exports = {
   buildSearchParams,
   buildAvatarPayload,
   shouldSkipThumbnails,
+  MAX_CATALOG_PAGES,
 };

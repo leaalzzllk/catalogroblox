@@ -28,6 +28,31 @@ function formatSkin(skin) {
   };
 }
 
+function validateOutfitPayload(payload, partial = false) {
+  if (payload.name !== undefined
+    && (typeof payload.name !== 'string' || payload.name.trim().length < 1 || payload.name.length > 100)) {
+    return 'O nome do outfit deve ter entre 1 e 100 caracteres.';
+  }
+  if (payload.items !== undefined) {
+    if (!Array.isArray(payload.items) || payload.items.length > 100) {
+      return 'A lista de itens do outfit deve conter no maximo 100 itens.';
+    }
+    for (const item of payload.items) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return 'Cada item do outfit deve ser um objeto valido.';
+      }
+      const code = String(item.code === undefined || item.code === null ? '' : item.code).trim();
+      const bodyPart = String(item.bodyPart || item.bodypart || item.slot || 'avatar').trim();
+      if (!code || code.length > 100 || !bodyPart || bodyPart.length > 50) {
+        return 'Cada item deve ter um codigo e uma parte do corpo validos.';
+      }
+    }
+  } else if (!partial) {
+    payload.items = [];
+  }
+  return null;
+}
+
 async function createSkin(req, res, next) {
   try {
     const {
@@ -53,7 +78,7 @@ async function createSkin(req, res, next) {
       return res.status(400).json({ error: 'Informe o nome da skin.' });
     }
 
-    const skin = skinService.createSkin({
+    const skin = await skinService.createSkin({
       name,
       description,
       creator,
@@ -81,7 +106,7 @@ async function createSkin(req, res, next) {
 
 async function getSkin(req, res, next) {
   try {
-    const skin = skinService.getSkinByCode(req.params.code);
+    const skin = await skinService.getSkinByCode(req.params.code);
     if (!skin) {
       return res.status(404).json({ error: 'Skin nao encontrada.' });
     }
@@ -106,7 +131,7 @@ async function listSkins(req, res, next) {
       search: req.query.search || req.query.q || undefined,
     };
 
-    const skins = skinService.listSkins(filters);
+    const skins = await skinService.listSkins(filters);
     res.json({ count: skins.length, skins: skins.map(formatSkin) });
   } catch (err) {
     next(err);
@@ -115,12 +140,7 @@ async function listSkins(req, res, next) {
 
 async function claimSkin(req, res, next) {
   try {
-    const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId para resgatar a skin.' });
-    }
-
-    const claim = skinService.claimSkin(req.params.code, userId);
+    const claim = await skinService.claimSkin(req.params.code, req.playerId);
     if (!claim) {
       return res.status(404).json({ error: 'Skin nao encontrada ou userId invalido.' });
     }
@@ -133,17 +153,12 @@ async function claimSkin(req, res, next) {
 
 async function purchaseSkin(req, res, next) {
   try {
-    const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId para comprar a skin.' });
-    }
-
-    const purchase = skinService.purchaseSkin(req.params.code, userId);
+    const purchase = await skinService.purchaseSkin(req.params.code, req.playerId);
     if (!purchase) {
       return res.status(404).json({ error: 'Skin nao encontrada ou userId invalido.' });
     }
 
-    const skin = skinService.getSkinByCode(req.params.code);
+    const skin = await skinService.getSkinByCode(req.params.code);
     res.json({
       purchase,
       skin: formatSkin(skin),
@@ -162,14 +177,9 @@ async function purchaseSkin(req, res, next) {
 
 async function getUserSkins(req, res, next) {
   try {
-    const userId = req.query.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId na query string.' });
-    }
-
-    const claims = skinService.listUserClaims(userId);
-    const skins = claims
-      .map((claim) => skinService.getSkinByCode(claim.code))
+    const userId = req.playerId;
+    const claims = await skinService.listUserClaims(userId);
+    const skins = (await Promise.all(claims.map((claim) => skinService.getSkinByCode(claim.code))))
       .filter(Boolean)
       .map(formatSkin);
 
@@ -181,7 +191,7 @@ async function getUserSkins(req, res, next) {
 
 async function getSkinItems(req, res, next) {
   try {
-    const skin = skinService.getSkinByCode(req.params.code);
+    const skin = await skinService.getSkinByCode(req.params.code);
     if (!skin) {
       return res.status(404).json({ error: 'Skin nao encontrada.' });
     }
@@ -240,14 +250,9 @@ async function getSkinItems(req, res, next) {
 
 async function getUserPurchases(req, res, next) {
   try {
-    const userId = req.query.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId na query string.' });
-    }
-
-    const purchases = skinService.listUserPurchases(userId);
-    const skins = purchases
-      .map((purchase) => skinService.getSkinByCode(purchase.code))
+    const userId = req.playerId;
+    const purchases = await skinService.listUserPurchases(userId);
+    const skins = (await Promise.all(purchases.map((purchase) => skinService.getSkinByCode(purchase.code))))
       .filter(Boolean)
       .map(formatSkin);
 
@@ -259,12 +264,7 @@ async function getUserPurchases(req, res, next) {
 
 async function equipSkin(req, res, next) {
   try {
-    const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId para equipar a skin.' });
-    }
-
-    const result = skinService.equipSkin(req.params.code, userId);
+    const result = await skinService.equipSkin(req.params.code, req.playerId);
     if (!result) {
       return res.status(404).json({ error: 'Skin nao encontrada ou userId invalido.' });
     }
@@ -277,12 +277,7 @@ async function equipSkin(req, res, next) {
 
 async function unequipSkin(req, res, next) {
   try {
-    const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId para desequipar a skin.' });
-    }
-
-    const result = skinService.unequipSkin(req.params.code, userId);
+    const result = await skinService.unequipSkin(req.params.code, req.playerId);
     res.json({ success: result });
   } catch (err) {
     next(err);
@@ -291,12 +286,8 @@ async function unequipSkin(req, res, next) {
 
 async function getAvatarInventory(req, res, next) {
   try {
-    const userId = req.query.userId || req.params.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId.' });
-    }
-
-    const inventory = skinService.listAvatarInventory(userId);
+    const userId = req.playerId;
+    const inventory = await skinService.listAvatarInventory(userId);
     res.json({ userId, count: inventory.length, inventory });
   } catch (err) {
     next(err);
@@ -305,12 +296,8 @@ async function getAvatarInventory(req, res, next) {
 
 async function getAvatarPreview(req, res, next) {
   try {
-    const userId = req.query.userId || req.params.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId.' });
-    }
-
-    const preview = skinService.getAvatarPreview(userId);
+    const userId = req.playerId;
+    const preview = await skinService.getAvatarPreview(userId);
     res.json(preview);
   } catch (err) {
     next(err);
@@ -319,12 +306,8 @@ async function getAvatarPreview(req, res, next) {
 
 async function getAvatarBuilderState(req, res, next) {
   try {
-    const userId = req.query.userId || req.params.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId.' });
-    }
-
-    const state = skinService.getAvatarBuilderState(userId);
+    const userId = req.playerId;
+    const state = await skinService.getAvatarBuilderState(userId);
     res.json(state);
   } catch (err) {
     next(err);
@@ -333,16 +316,16 @@ async function getAvatarBuilderState(req, res, next) {
 
 async function equipAvatarItem(req, res, next) {
   try {
-    const userId = req.body.userId || req.query.userId;
     const code = req.body.code || req.params.code;
     const bodyPart = req.body.bodyPart || req.body.bodypart || req.body.slot || req.query.bodyPart;
 
-    if (!userId || !code) {
-      return res.status(400).json({ error: 'Informe userId e code.' });
+    if (!code) {
+      return res.status(400).json({ error: 'Informe code.' });
     }
 
-    const result = skinService.equipAvatarItem(userId, { code, bodyPart, itemType: req.body.itemType || req.query.itemType || null });
-    res.json({ success: true, item: result, preview: skinService.getAvatarPreview(userId) });
+    const userId = req.playerId;
+    const result = await skinService.equipAvatarItem(userId, { code, bodyPart, itemType: req.body.itemType || req.query.itemType || null });
+    res.json({ success: true, item: result, preview: await skinService.getAvatarPreview(userId) });
   } catch (err) {
     next(err);
   }
@@ -350,15 +333,15 @@ async function equipAvatarItem(req, res, next) {
 
 async function unequipAvatarItem(req, res, next) {
   try {
-    const userId = req.body.userId || req.query.userId;
     const bodyPart = req.body.bodyPart || req.body.bodypart || req.body.slot || req.query.bodyPart;
 
-    if (!userId || !bodyPart) {
-      return res.status(400).json({ error: 'Informe userId e bodyPart.' });
+    if (!bodyPart) {
+      return res.status(400).json({ error: 'Informe bodyPart.' });
     }
 
-    const result = skinService.unequipAvatarItem(userId, bodyPart);
-    res.json({ success: result, preview: skinService.getAvatarPreview(userId) });
+    const userId = req.playerId;
+    const result = await skinService.unequipAvatarItem(userId, bodyPart);
+    res.json({ success: result, preview: await skinService.getAvatarPreview(userId) });
   } catch (err) {
     next(err);
   }
@@ -366,12 +349,10 @@ async function unequipAvatarItem(req, res, next) {
 
 async function createOutfit(req, res, next) {
   try {
-    const { userId, name, items } = req.body;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId.' });
-    }
-
-    const outfit = skinService.createOutfit({ userId, name, items });
+    const input = { name: req.body.name, items: req.body.items };
+    const validationError = validateOutfitPayload(input);
+    if (validationError) return res.status(400).json({ error: validationError });
+    const outfit = await skinService.createOutfit({ ...input, userId: req.playerId });
     res.status(201).json(outfit);
   } catch (err) {
     next(err);
@@ -380,7 +361,7 @@ async function createOutfit(req, res, next) {
 
 async function getOutfit(req, res, next) {
   try {
-    const outfit = skinService.getOutfitByCode(req.params.shareCode || req.query.shareCode);
+    const outfit = await skinService.getOutfitByCode(req.params.shareCode || req.query.shareCode);
     if (!outfit) {
       return res.status(404).json({ error: 'Outfit nao encontrado.' });
     }
@@ -394,7 +375,7 @@ async function getOutfit(req, res, next) {
 async function testOutfit(req, res, next) {
   try {
     const { userId } = req.body;
-    const result = skinService.testOutfit(req.params.shareCode || req.query.shareCode, userId);
+    const result = await skinService.testOutfit(req.params.shareCode || req.query.shareCode, userId);
     if (!result) {
       return res.status(404).json({ error: 'Outfit nao encontrado.' });
     }
@@ -407,8 +388,7 @@ async function testOutfit(req, res, next) {
 
 async function purchaseOutfit(req, res, next) {
   try {
-    const { userId } = req.body;
-    const result = skinService.purchaseOutfit(req.params.shareCode || req.query.shareCode, userId);
+    const result = await skinService.purchaseOutfit(req.params.shareCode || req.query.shareCode, req.playerId);
     res.json(result);
   } catch (err) {
     next(err);
@@ -417,8 +397,7 @@ async function purchaseOutfit(req, res, next) {
 
 async function favoriteOutfit(req, res, next) {
   try {
-    const { userId } = req.body;
-    const result = skinService.favoriteOutfit(req.params.shareCode || req.query.shareCode, userId);
+    const result = await skinService.favoriteOutfit(req.params.shareCode || req.query.shareCode, req.playerId);
     res.json(result);
   } catch (err) {
     next(err);
@@ -427,8 +406,14 @@ async function favoriteOutfit(req, res, next) {
 
 async function updateOutfit(req, res, next) {
   try {
-    const { name, items } = req.body;
-    const result = skinService.updateOutfit(req.params.shareCode || req.query.shareCode, { name, items });
+    const payload = { name: req.body.name, items: req.body.items };
+    const validationError = validateOutfitPayload(payload, true);
+    if (validationError) return res.status(400).json({ error: validationError });
+    const result = await skinService.updateOutfit(
+      req.params.shareCode || req.query.shareCode,
+      payload,
+      req.playerId,
+    );
     if (!result) {
       return res.status(404).json({ error: 'Outfit nao encontrado.' });
     }
@@ -439,14 +424,23 @@ async function updateOutfit(req, res, next) {
   }
 }
 
+async function deleteOutfit(req, res, next) {
+  try {
+    const deleted = await skinService.deleteOutfit(
+      req.params.shareCode || req.query.shareCode,
+      req.playerId,
+    );
+    if (!deleted) return res.status(404).json({ error: 'Outfit nao encontrado.' });
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listUserOutfits(req, res, next) {
   try {
-    const userId = req.query.userId || req.params.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'Informe userId.' });
-    }
-
-    const outfits = skinService.listUserOutfits(userId);
+    const userId = req.playerId;
+    const outfits = await skinService.listUserOutfits(userId);
     res.json({ userId, count: outfits.length, outfits });
   } catch (err) {
     next(err);
@@ -475,5 +469,6 @@ module.exports = {
   purchaseOutfit,
   favoriteOutfit,
   updateOutfit,
+  deleteOutfit,
   listUserOutfits,
 };

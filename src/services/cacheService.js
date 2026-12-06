@@ -8,6 +8,7 @@ const THUMBNAIL_TTL = parseInt(process.env.THUMBNAIL_CACHE_TTL_SECONDS, 10) || 3
 // checkperiod menor que o ttl para varrer chaves expiradas com frequencia razoavel
 const cache = new NodeCache({ stdTTL: DEFAULT_TTL, checkperiod: 60, useClones: false });
 const thumbnailCache = new NodeCache({ stdTTL: THUMBNAIL_TTL, checkperiod: 120, useClones: false });
+const inFlight = new Map();
 
 /**
  * Busca um valor em cache; se nao existir (ou estiver expirado), executa fetchFn,
@@ -19,9 +20,28 @@ async function getOrSet(store, key, fetchFn, ttl) {
     return { data: cached, fromCache: true };
   }
 
-  const data = await fetchFn();
-  store.set(key, data, ttl);
-  return { data, fromCache: false };
+  const storeName = store === thumbnailCache ? 'thumbnail' : 'catalog';
+  const flightKey = `${storeName}:${key}`;
+  const existingRequest = inFlight.get(flightKey);
+  if (existingRequest) {
+    return { data: await existingRequest, fromCache: true };
+  }
+
+  const request = Promise.resolve()
+    .then(fetchFn)
+    .then((data) => {
+      store.set(key, data, ttl);
+      return data;
+    });
+  inFlight.set(flightKey, request);
+
+  try {
+    return { data: await request, fromCache: false };
+  } finally {
+    if (inFlight.get(flightKey) === request) {
+      inFlight.delete(flightKey);
+    }
+  }
 }
 
 module.exports = {

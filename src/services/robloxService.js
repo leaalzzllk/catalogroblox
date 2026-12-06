@@ -4,7 +4,23 @@ const axios = require('axios');
 const { ROBLOX_HOSTS } = require('../config/constants');
 const { getOrSet, getOrSetThumbnail } = require('./cacheService');
 
+function getIntegerSetting(name, fallback, minimum = 0) {
+  const parsed = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(parsed) && parsed >= minimum ? parsed : fallback;
+}
+
 const TIMEOUT = parseInt(process.env.ROBLOX_REQUEST_TIMEOUT_MS, 10) || 4000;
+const MAX_RETRIES = getIntegerSetting('ROBLOX_MAX_RETRIES', 2);
+const MAX_CONCURRENCY = getIntegerSetting('ROBLOX_MAX_CONCURRENCY', 4, 1);
+const MAX_QUEUE = getIntegerSetting('ROBLOX_MAX_QUEUE', 100);
+const MAX_QUEUE_WAIT_MS = getIntegerSetting('ROBLOX_QUEUE_WAIT_TIMEOUT_MS', 5000, 1);
+const MAX_RETRY_WAIT_MS = getIntegerSetting('ROBLOX_MAX_RETRY_WAIT_MS', 3000, 250);
+const CIRCUIT_FAILURE_THRESHOLD = getIntegerSetting('ROBLOX_CIRCUIT_FAILURE_THRESHOLD', 5, 1);
+const CIRCUIT_RESET_MS = getIntegerSetting('ROBLOX_CIRCUIT_RESET_MS', 30000, 1000);
+const MIN_429_RETRY_DELAY_MS = 250;
+const upstreamQueue = [];
+const circuits = new Map();
+let activeRequests = 0;
 
 const http = axios.create({
   timeout: TIMEOUT,
@@ -31,16 +47,19 @@ function buildCacheKey(prefix, params) {
  */
 function normalizeError(err, context) {
   if (err.response) {
-    const roblesErrors = err.response.data && err.response.data.errors;
+    const robloxErrors = err.response.data && err.response.data.errors;
     const message =
-      (roblesErrors && roblesErrors[0] && roblesErrors[0].message) ||
+      (robloxErrors && robloxErrors[0] && robloxErrors[0].message) ||
       err.response.statusText ||
       'Erro ao consultar a API do Roblox';
     const wrapped = new Error(`[${context}] ${message}`);
     wrapped.status = err.response.status;
-    wrapped.robloxErrors = roblesErrors;
+    wrapped.robloxErrors = robloxErrors;
     wrapped.retryAfter = err.response.headers ? err.response.headers['retry-after'] : undefined;
     return wrapped;
+  }
+  if (Number.isInteger(err.status)) {
+    return err;
   }
   if (err.code === 'ECONNABORTED') {
     const wrapped = new Error(`[${context}] Timeout ao consultar a API do Roblox`);
@@ -56,26 +75,193 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function requestWithRetry(requestFn, context, maxRetries = 3) {
+function parseRetryAfter(value, now = Date.now()) {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+
+  const retryAt = Date.parse(value);
+  return Number.isNaN(retryAt) ? null : Math.max(0, retryAt - now);
+}
+
+function createUpstreamError(message, status, retryAfter) {
+  const error = new Error(message);
+  error.status = status;
+  if (retryAfter !== undefined) {
+    error.retryAfter = String(retryAfter);
+  }
+  return error;
+}
+
+async function acquireUpstreamSlot() {
+  if (activeRequests < MAX_CONCURRENCY) {
+    activeRequests += 1;
+    return;
+  }
+
+  if (upstreamQueue.length >= MAX_QUEUE) {
+    const error = createUpstreamError(
+      'Fila de requisicoes ao Roblox cheia.',
+      503,
+      Math.ceil(MAX_QUEUE_WAIT_MS / 1000),
+    );
+    error.code = 'UPSTREAM_QUEUE_FULL';
+    throw error;
+  }
+
+  await new Promise((resolve, reject) => {
+    const waiter = {
+      resolve: () => {
+        clearTimeout(waiter.timer);
+        resolve();
+      },
+      reject,
+      timer: null,
+    };
+    waiter.timer = setTimeout(() => {
+      const queueIndex = upstreamQueue.indexOf(waiter);
+      if (queueIndex !== -1) {
+        upstreamQueue.splice(queueIndex, 1);
+        const error = createUpstreamError(
+          'Tempo maximo de espera na fila do Roblox excedido.',
+          503,
+          Math.ceil(MAX_QUEUE_WAIT_MS / 1000),
+        );
+        error.code = 'UPSTREAM_QUEUE_FULL';
+        waiter.reject(error);
+      }
+    }, MAX_QUEUE_WAIT_MS);
+    upstreamQueue.push(waiter);
+  });
+}
+
+function releaseUpstreamSlot() {
+  const next = upstreamQueue.shift();
+  if (next) {
+    next.resolve();
+  } else {
+    activeRequests -= 1;
+  }
+}
+
+async function withUpstreamSlot(requestFn) {
+  await acquireUpstreamSlot();
+  try {
+    return await requestFn();
+  } finally {
+    releaseUpstreamSlot();
+  }
+}
+
+function getCircuit(host) {
+  if (!circuits.has(host)) {
+    circuits.set(host, { failures: 0, openedAt: null, halfOpenProbe: false });
+  }
+  return circuits.get(host);
+}
+
+function assertCircuitClosed(host) {
+  const circuit = getCircuit(host);
+  if (circuit.openedAt === null) {
+    return;
+  }
+
+  const remainingMs = CIRCUIT_RESET_MS - (Date.now() - circuit.openedAt);
+  if (remainingMs > 0 || circuit.halfOpenProbe) {
+    const retryAfter = Math.max(1, Math.ceil(Math.max(remainingMs, 1000) / 1000));
+    throw createUpstreamError('Servico do Roblox temporariamente indisponivel.', 503, retryAfter);
+  }
+
+  circuit.halfOpenProbe = true;
+}
+
+function recordCircuitSuccess(host) {
+  circuits.delete(host);
+}
+
+function recordCircuitFailure(host, error) {
+  const isTransientFailure = !error.status || error.status === 429 || error.status >= 500;
+  const circuit = getCircuit(host);
+
+  if (!isTransientFailure && !circuit.halfOpenProbe) {
+    return;
+  }
+
+  circuit.failures += 1;
+  circuit.halfOpenProbe = false;
+  if (circuit.failures >= CIRCUIT_FAILURE_THRESHOLD) {
+    circuit.openedAt = Date.now();
+  }
+}
+
+function getProtectionStats() {
+  const now = Date.now();
+  return {
+    activeRequests,
+    queuedRequests: upstreamQueue.length,
+    maxConcurrency: MAX_CONCURRENCY,
+    circuits: Array.from(circuits.entries()).map(([host, circuit]) => ({
+      host,
+      state: circuit.openedAt === null ? 'closed' : 'open',
+      failures: circuit.failures,
+      retryInMs: circuit.openedAt === null ? 0 : Math.max(0, CIRCUIT_RESET_MS - (now - circuit.openedAt)),
+    })),
+  };
+}
+
+async function requestWithRetry(requestFn, context, maxRetries = MAX_RETRIES, host = ROBLOX_HOSTS.catalog) {
   let attempt = 0;
 
   while (true) {
+    assertCircuitClosed(host);
+    attempt += 1;
     try {
-      return await requestFn();
+      const result = await withUpstreamSlot(requestFn);
+      recordCircuitSuccess(host);
+      return result;
     } catch (err) {
       const normalized = normalizeError(err, context);
       const status = normalized.status;
-      attempt += 1;
-      const shouldRetry = status === 429 || status === 503 || status === 504;
 
-      if (!shouldRetry || attempt > maxRetries) {
+      if (status >= 400 && status < 500 && status !== 429) {
+        recordCircuitSuccess(host);
         throw normalized;
       }
 
-      const baseDelay = 500;
-      const retryAfter = normalized.retryAfter ? Number(normalized.retryAfter) * 1000 : null;
-      const delay = retryAfter || baseDelay * attempt;
-      console.warn(`[WARN] ${context} recebeu ${status}, retry ${attempt}/${maxRetries} em ${delay}ms`);
+      if (normalized.code === 'UPSTREAM_QUEUE_FULL') {
+        throw normalized;
+      }
+
+      if (getCircuit(host).halfOpenProbe) {
+        recordCircuitFailure(host, normalized);
+        throw normalized;
+      }
+
+      const shouldRetry = status === 429 || status === 503 || status === 504;
+
+      if (!shouldRetry || attempt > maxRetries) {
+        recordCircuitFailure(host, normalized);
+        throw normalized;
+      }
+
+      const exponentialDelay = Math.min(250 * (2 ** (attempt - 1)), MAX_RETRY_WAIT_MS);
+      const jitteredDelay = exponentialDelay + Math.random() * Math.min(250, exponentialDelay * 0.25);
+      const retryAfterMs = parseRetryAfter(normalized.retryAfter);
+      const delay = retryAfterMs !== null
+        ? Math.max(MIN_429_RETRY_DELAY_MS, retryAfterMs)
+        : jitteredDelay;
+
+      if (delay > MAX_RETRY_WAIT_MS) {
+        recordCircuitFailure(host, normalized);
+        throw normalized;
+      }
+
+      console.warn(`[WARN] ${context} recebeu ${status}, retry ${attempt}/${maxRetries} em ${Math.ceil(delay)}ms`);
       await sleep(delay);
     }
   }
@@ -176,7 +362,7 @@ async function searchCatalog(params) {
         return await requestWithRetry(async () => {
           const res = await http.get(`${ROBLOX_HOSTS.catalog}/v1/search/items/details`, { params: attempt });
           return res.data;
-        }, 'searchCatalog');
+        }, 'searchCatalog', MAX_RETRIES, ROBLOX_HOSTS.catalog);
       });
 
       return { data, fromCache };
@@ -214,12 +400,10 @@ async function getItemsDetails(items) {
   const cacheKey = buildCacheKey('itemsDetails', { items: JSON.stringify(items) });
 
   const { data, fromCache } = await getOrSet(cacheKey, async () => {
-    try {
+    return await requestWithRetry(async () => {
       const res = await http.post(`${ROBLOX_HOSTS.catalog}/v1/catalog/items/details`, { items });
       return res.data;
-    } catch (err) {
-      throw normalizeError(err, 'getItemsDetails');
-    }
+    }, 'getItemsDetails', MAX_RETRIES, ROBLOX_HOSTS.catalog);
   });
 
   return { data, fromCache };
@@ -234,12 +418,10 @@ async function getAssetThumbnails({ assetIds, size = '420x420', format = 'Png', 
   const cacheKey = buildCacheKey('assetThumbs', params);
 
   const { data, fromCache } = await getOrSetThumbnail(cacheKey, async () => {
-    try {
+    return await requestWithRetry(async () => {
       const res = await http.get(`${ROBLOX_HOSTS.thumbnails}/v1/assets`, { params });
       return res.data;
-    } catch (err) {
-      throw normalizeError(err, 'getAssetThumbnails');
-    }
+    }, 'getAssetThumbnails', MAX_RETRIES, ROBLOX_HOSTS.thumbnails);
   });
 
   return { data, fromCache };
@@ -254,12 +436,10 @@ async function getBundleThumbnails({ bundleIds, size = '420x420', format = 'Png'
   const cacheKey = buildCacheKey('bundleThumbs', params);
 
   const { data, fromCache } = await getOrSetThumbnail(cacheKey, async () => {
-    try {
+    return await requestWithRetry(async () => {
       const res = await http.get(`${ROBLOX_HOSTS.thumbnails}/v1/bundles/icons`, { params });
       return res.data;
-    } catch (err) {
-      throw normalizeError(err, 'getBundleThumbnails');
-    }
+    }, 'getBundleThumbnails', MAX_RETRIES, ROBLOX_HOSTS.thumbnails);
   });
 
   return { data, fromCache };
@@ -267,6 +447,9 @@ async function getBundleThumbnails({ bundleIds, size = '420x420', format = 'Png'
 
 module.exports = {
   getRobloxSearchFallbacks,
+  parseRetryAfter,
+  requestWithRetry,
+  getProtectionStats,
   searchCatalog,
   getItemsDetails,
   getAssetThumbnails,

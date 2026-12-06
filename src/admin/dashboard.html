@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roblox Catalog API | Admin</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e8ecf5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px; }
+    main { max-width: 1180px; margin: auto; }
+    h1 { margin: 0 0 8px; font-size: 1.65rem; }
+    p, small { color: #9da9c1; }
+    .toolbar, .card, .panel { background: #131b30; border: 1px solid #25304a; border-radius: 12px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px; margin: 22px 0; }
+    input, select, button { border: 1px solid #35415e; border-radius: 8px; padding: 10px 12px; background: #0d1426; color: inherit; }
+    input { flex: 1; min-width: 220px; }
+    button { cursor: pointer; background: #536dfe; border-color: #536dfe; font-weight: 650; }
+    button:hover { background: #4058df; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+    .card, .panel { padding: 16px; }
+    .label { color: #9da9c1; font-size: .85rem; }
+    .value { display: block; margin-top: 8px; font-size: 1.45rem; font-weight: 700; }
+    .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+    h2 { margin: 0 0 14px; font-size: 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    th, td { padding: 8px 4px; border-bottom: 1px solid #25304a; text-align: left; overflow-wrap: anywhere; }
+    th { color: #9da9c1; font-weight: 500; }
+    .error { color: #ff9a9a; min-height: 1.4em; }
+    .chart { display: grid; gap: 9px; }
+    .bar-row { display: grid; grid-template-columns: 90px 1fr 54px; gap: 8px; align-items: center; font-size: .85rem; }
+    .bar { height: 9px; background: #263451; border-radius: 9px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: #6d82ff; border-radius: inherit; }
+    @media (max-width: 540px) { body { padding: 16px; } .toolbar { align-items: stretch; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Roblox Catalog API</h1>
+    <p>Métricas desta instância. Popularidade representa consultas observadas pela API, não vendas do Roblox.</p>
+    <div class="toolbar">
+      <input id="token" type="password" autocomplete="off" placeholder="ADMIN_API_TOKEN">
+      <select id="period" aria-label="Período">
+        <option value="5m">Últimos 5 minutos</option>
+        <option value="1h" selected>Última hora</option>
+        <option value="24h">Últimas 24 horas</option>
+        <option value="7d">Últimos 7 dias</option>
+      </select>
+      <button id="refresh" type="button">Atualizar métricas</button>
+    </div>
+    <div id="error" class="error" role="status"></div>
+    <section id="summary" class="grid"></section>
+    <div class="columns">
+      <section class="panel"><h2>Requisições por categoria</h2><div id="categories" class="chart"></div></section>
+      <section class="panel"><h2>Latência (ms)</h2><div id="latency" class="chart"></div></section>
+    </div>
+    <div class="columns">
+      <section class="panel"><h2>Pesquisas mais realizadas</h2><div id="searches"></div></section>
+      <section class="panel"><h2>Itens mais consultados</h2><div id="items"></div></section>
+      <section class="panel"><h2>Falhas recentes</h2><div id="failures"></div></section>
+    </div>
+    <p><small>Os dados são agregados em memória neste processo e são reiniciados ao reiniciar a API.</small></p>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[char]));
+    const metric = (label, value) => `<article class="card"><span class="label">${escapeHtml(label)}</span><strong class="value">${escapeHtml(value)}</strong></article>`;
+    const table = (headers, rows) => `<table><thead><tr>${headers.map((value) => `<th>${escapeHtml(value)}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('') : '<tr><td colspan="3">Sem dados no período</td></tr>'}</tbody></table>`;
+    const drawBars = (items) => {
+      const max = Math.max(1, ...items.map((item) => item.count));
+      return items.length ? items.map((item) => `<div class="bar-row"><span>${escapeHtml(item.name)}</span><div class="bar"><i style="width:${Math.max(2, item.count / max * 100)}%"></i></div><span>${item.count}</span></div>`).join('') : '<small>Sem dados no período</small>';
+    };
+    async function refresh() {
+      $('error').textContent = '';
+      try {
+        const response = await fetch(`/admin/metrics?period=${encodeURIComponent($('period').value)}`, {
+          headers: { Authorization: `Bearer ${$('token').value}` },
+          cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        $('summary').innerHTML = [
+          metric('Requisições no período', data.sampledRequests),
+          metric('Requisições desde o início', data.totalRequestsSinceStart),
+          metric('Requisições/min', data.requestsPerMinute),
+          metric('Tempo médio', `${data.averageResponseMs} ms`),
+          metric('P50 / P95 / P99', `${data.latencyMs.p50} / ${data.latencyMs.p95} / ${data.latencyMs.p99} ms`),
+          metric('Erros 429 / 5xx', `${data.errors.http429} / ${data.errors.http5xx}`),
+          metric('Acerto do cache', `${data.cache.hitRate}%`),
+          metric('Memória RSS', `${(data.resources.rss / 1048576).toFixed(1)} MB`),
+          metric('CPU user / system', `${(data.resources.cpuUsageMicros.user / 1000).toFixed(0)} / ${(data.resources.cpuUsageMicros.system / 1000).toFixed(0)} ms`),
+          metric('Chamadas upstream em andamento', `${data.upstream.activeRequests} / ${data.upstream.maxConcurrency}`),
+        ].join('');
+        $('categories').innerHTML = drawBars(data.popularCategories);
+        $('latency').innerHTML = drawBars(Object.entries(data.latencyMs).map(([name, count]) => ({ name: name.toUpperCase(), count })));
+        $('searches').innerHTML = table(['Termo', 'Consultas'], data.popularSearches.map((item) => [item.name, item.count]));
+        $('items').innerHTML = table(['Item', 'Tipo / categoria', 'Consultas'], data.popularItems.map((item) => [
+          item.name || item.id, `${item.itemType} / ${item.category}`, item.count,
+        ]));
+        $('failures').innerHTML = table(['Horário', 'Rota', 'Status'], data.recentFailures.map((item) => [
+          new Date(item.timestamp).toLocaleTimeString(), `${item.method} ${item.path}`, item.status,
+        ]));
+      } catch (error) {
+        $('error').textContent = error.message;
+      }
+    }
+    $('refresh').addEventListener('click', refresh);
+    $('period').addEventListener('change', refresh);
+  </script>
+</body>
+</html>

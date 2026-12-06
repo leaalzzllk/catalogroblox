@@ -70,6 +70,20 @@ https://<seu-projeto>.up.railway.app
 
 O `PORT` é definido automaticamente pelo Railway, então você não precisa alterar nada no código.
 
+## Preparação para produção no Render
+
+Para configurar um Web Service no Render sem publicar automaticamente, siga
+[DEPLOYMENT.md](./DEPLOYMENT.md#render-preparação-para-produção-sem-deploy-automático).
+Configure `npm ci --omit=dev`, `npm start` e o health check `/health`. O Render
+injeta `PORT`; `ADMIN_API_TOKEN` deve ser cadastrado como segredo no Dashboard
+para habilitar o painel administrativo.
+
+O cache e as métricas são locais ao processo, e `data/skins.json` usa o
+filesystem local apenas em desenvolvimento. Em produção, configure PostgreSQL
+com `DATABASE_URL`; veja [DEPLOYMENT.md](./DEPLOYMENT.md#postgresql-para-skins-e-outfits)
+para migração, autenticação do AFTERLIV, backup e limites. Cache e métricas
+continuam locais por instância.
+
 ## Estrutura do projeto
 
 ```
@@ -97,6 +111,10 @@ roblox-catalog-proxy/
 ```
 
 ## Endpoints
+
+### Versão da API
+
+Os endpoints existentes permanecem disponíveis sem prefixo. Aliases compatíveis também estão disponíveis sob `/v1`, por exemplo `/v1/catalog`, `/v1/item/:id`, `/v1/thumbnail/:id`, `/v1/skins` e `/v1/health`. Novas versões podem ser adicionadas sem remover os caminhos atuais usados pelo AFTERLIV.
 
 ### `GET /catalog`
 Busca livre no catálogo (equivalente direto ao `v1/search/items/details`).
@@ -225,10 +243,76 @@ Status da API e estatísticas do cache (hits/misses).
 
 Todas as chamadas às APIs do Roblox passam por um cache em memória (`node-cache`):
 
-- Buscas no catálogo e detalhes de item: TTL padrão de 5 minutos (`CACHE_TTL_SECONDS`).
-- Miniaturas: TTL padrão de 30 minutos (`THUMBNAIL_CACHE_TTL_SECONDS`), já que thumbnails mudam com pouca frequência.
+- Buscas no catálogo e detalhes de item: TTL padrão de 15 minutos (`CACHE_TTL_SECONDS`).
+- Miniaturas: TTL padrão de 1 hora (`THUMBNAIL_CACHE_TTL_SECONDS`), já que thumbnails mudam com pouca frequência.
 
 Isso evita bater no rate limit do Roblox quando vários clientes pedem os mesmos dados em um curto intervalo. O cache é por processo (em memória) — se você rodar várias instâncias, cada uma terá seu próprio cache; para cache compartilhado entre instâncias, troque `node-cache` por Redis no `cacheService.js`.
+
+Consultas idênticas concorrentes no mesmo processo compartilham a mesma operação pendente (*single-flight*). Os TTLs continuam configuráveis por `CACHE_TTL_SECONDS` e `THUMBNAIL_CACHE_TTL_SECONDS`; dados expirados não são servidos indefinidamente. O `/health` inclui uso de memória e o estado atual dos limites/circuit breakers do upstream.
+
+## Proteção do upstream e limites
+
+As chamadas a `catalog.roblox.com` e `thumbnails.roblox.com` compartilham, por processo, um limite de concorrência e uma fila limitada. Respostas `429`, `503` e `504` recebem no máximo duas tentativas adicionais por padrão; `Retry-After` em segundos ou data HTTP é respeitado. Se o tempo solicitado exceder `ROBLOX_MAX_RETRY_WAIT_MS`, a chamada termina com o erro upstream em vez de repetir antes da hora. Falhas transitórias consecutivas abrem temporariamente o circuit breaker de cada origem. Os controles não tentam contornar limites definidos pelo Roblox.
+
+Variáveis opcionais:
+
+| Variável | Padrão | Finalidade |
+|---|---:|---|
+| `ROBLOX_MAX_CONCURRENCY` | `4` | Máximo de chamadas simultâneas a qualquer origem Roblox, por processo |
+| `ROBLOX_MAX_QUEUE` | `100` | Chamadas aguardando uma vaga; chamadas além desse limite recebem `503` |
+| `ROBLOX_QUEUE_WAIT_TIMEOUT_MS` | `5000` | Tempo máximo de espera na fila antes de responder `503` |
+| `ROBLOX_MAX_RETRIES` | `2` | Tentativas adicionais para `429`, `503` e `504` |
+| `ROBLOX_MAX_RETRY_WAIT_MS` | `3000` | Espera máxima aceitável antes de tentar novamente |
+| `ROBLOX_CIRCUIT_FAILURE_THRESHOLD` | `5` | Falhas transitórias consecutivas antes de abrir o circuit breaker |
+| `ROBLOX_CIRCUIT_RESET_MS` | `30000` | Período até uma chamada de teste após abertura do breaker |
+| `MAX_CATALOG_PAGES` | `10` | Teto de páginas agregadas em `/catalog/pages` e `/catalog/all` |
+| `METRICS_MAX_SAMPLES` | `5000` | Máximo de requisições mantidas para percentis e agregações do painel |
+
+Execute `npm test` para rodar os testes automatizados, incluindo os testes PostgreSQL locais e os smoke tests das rotas.
+
+Os testes PostgreSQL usam PGlite local e não provisionam um banco Render. Para
+criar o schema e migrar os dados manualmente, use `node src/db/migrate.js`,
+`node src/db/check.js` e `node src/db/importLegacyJson.js`. A exportação de
+compatibilidade `node src/db/exportLegacyJson.js caminho\para\skins-export.json`
+nunca sobrescreve um arquivo existente.
+
+### Persistência de skins e outfits
+
+- Em desenvolvimento, os endpoints de catálogo de skins continuam usando
+  `data/skins.json`.
+- Em produção, PostgreSQL é obrigatório. O startup falha se `DATABASE_URL` ou
+  as migrações estiverem ausentes; não há fallback para armazenamento efêmero.
+- As rotas que leem ou alteram dados de jogador exigem `AFTERLIV_API_TOKEN` no
+  cabeçalho Bearer e `X-Afterliv-Player-Id`. O token é exclusivo do backend do
+  AFTERLIV; não o inclua no jogo/cliente. As leituras públicas de outfit por
+  share code e o endpoint de teste permanecem disponíveis.
+- `PATCH /skins/outfits/:shareCode` e `DELETE /skins/outfits/:shareCode`
+  permitem alterações apenas ao proprietário. `POST /skins` exige
+  `ADMIN_API_TOKEN`.
+
+| Método e caminho | Acesso | Resultado |
+|---|---|---|
+| `GET /skins`, `GET /skins/:code`, `GET /skins/:code/items` | Público | Lista/consulta o catálogo de skins |
+| `POST /skins` | `ADMIN_API_TOKEN` | Cria uma skin global |
+| `POST /skins/:code/claim`, `POST /skins/:code/purchase`, `POST /skins/:code/equip`, `POST /skins/:code/unequip` | AFTERLIV | Atualiza os dados do jogador autenticado |
+| `GET /skins/user`, `GET /skins/user/purchases` | AFTERLIV | Lista claims/compras do jogador autenticado |
+| `GET /skins/avatar/inventory`, `GET /skins/avatar/preview`, `GET /skins/avatar/builder-state` | AFTERLIV | Consulta estado de avatar do jogador |
+| `POST /skins/avatar/equip`, `POST /skins/avatar/unequip` | AFTERLIV | Atualiza estado de avatar |
+| `POST /skins/outfits`, `GET /skins/outfits/user` | AFTERLIV | Cria/lista outfits próprios |
+| `GET /skins/outfits/:shareCode`, `POST /skins/outfits/:shareCode/test` | Público | Compartilhamento e teste por código |
+| `POST /skins/outfits/:shareCode/purchase`, `POST /skins/outfits/:shareCode/favorite` | AFTERLIV | Registra ação do jogador |
+| `PATCH` ou `DELETE /skins/outfits/:shareCode` | AFTERLIV + proprietário | Atualiza ou remove somente o outfit próprio |
+
+As mesmas rotas continuam disponíveis sob `/v1/skins`. Respostas de erro para
+token inválido, jogador divergente e storage indisponível usam HTTP 401, 403 e
+503, respectivamente. Exemplo de chamada do backend AFTERLIV:
+
+```http
+Authorization: Bearer <AFTERLIV_API_TOKEN>
+X-Afterliv-Player-Id: <roblox-user-id>
+```
+
+Esses limites são locais a cada processo, não globais entre réplicas. Sem Redis ou outro serviço compartilhado provisionado, cache, concorrência e circuit breaker não são compartilhados entre instâncias; configure uma única réplica ou adicione infraestrutura distribuída antes de escalar horizontalmente.
 
 ## Erros
 
@@ -237,6 +321,14 @@ Erros retornados pelo Roblox (ex.: parâmetros inválidos, item não encontrado,
 ```json
 { "error": "[searchCatalog] Invalid cursor", "robloxErrors": [{ "code": 0, "message": "Invalid cursor", "field": "cursor" }] }
 ```
+
+Erros 429 que incluam `Retry-After` preservam esse cabeçalho na resposta do proxy. Falhas por fila cheia ou circuito aberto respondem 503 sem expor credenciais.
+
+## Monitoramento administrativo
+
+Configure `ADMIN_API_TOKEN` como segredo aleatório de pelo menos 32 bytes no ambiente de hospedagem para habilitar `GET /admin` e `GET /admin/metrics`. Tokens menores e token ausente mantêm o painel desabilitado. Envie o token somente no cabeçalho `Authorization: Bearer <token>`; não use query string. A comparação do token é feita em tempo constante e as respostas administrativas usam `Cache-Control: no-store`.
+
+O painel oferece filtros de 5 minutos, 1 hora, 24 horas e 7 dias, com requisições/minuto, média, P50/P95/P99, 429/5xx, acerto do cache, uso de memória, categorias e pesquisas mais acessadas, itens vistos com maior frequência, itens recentes e falhas recentes. Métricas e histórico são agregados em memória por instância, limitados por `METRICS_MAX_SAMPLES` (padrão 5.000) e reiniciam junto com o processo. Itens e pesquisas populares são métricas próprias de observação da API; não representam vendas ou números de popularidade fornecidos pelo Roblox.
 
 ## Aviso
 

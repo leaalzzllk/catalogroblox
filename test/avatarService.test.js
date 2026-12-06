@@ -1,14 +1,15 @@
 const fs = require('fs');
-const path = require('path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const skinTestStore = require('../test-support/isolatedSkinStore');
 const skinService = require('../src/services/skinService');
 
 function resetDataStore() {
-  const dataFile = path.resolve(__dirname, '..', 'data', 'skins.json');
-  if (fs.existsSync(dataFile)) {
-    fs.writeFileSync(dataFile, JSON.stringify({ skins: [], claims: [], purchases: [], avatarStates: [], outfits: [] }, null, 2), 'utf8');
-  }
+  fs.writeFileSync(
+    skinTestStore.filePath,
+    JSON.stringify({ skins: [], claims: [], purchases: [], avatarStates: [], outfits: [] }, null, 2),
+    'utf8',
+  );
 }
 
 test.beforeEach(() => {

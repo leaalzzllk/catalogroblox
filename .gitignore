@@ -7,3 +7,4 @@ yarn-error.log*
 pnpm-debug.log*
 .vscode/
 .railway/
+data/skins-export*.json

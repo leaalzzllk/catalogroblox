@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+require('../test-support/isolatedSkinStore');
 const skinService = require('../src/services/skinService');
 
 test('cria, compartilha e compra um outfit com itens nao possuidos', () => {
