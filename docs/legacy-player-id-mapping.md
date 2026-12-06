@@ -34,7 +34,7 @@ prove that. Treat them as unresolved, not as evidence for any Roblox account.
    Do not merge records if ownership cannot be proven; retain them under the
    legacy text ID until resolved.
 
-The PostgreSQL importer preserves these legacy IDs as text and does not invent
-numeric IDs. The authenticated API accepts numeric Roblox IDs for new player
-operations, so unresolved legacy records will remain stored but cannot be
-listed or modified through those owner-scoped routes until manually mapped.
+The source JSON still preserves these legacy IDs; no migration or replacement
+has been performed. The authenticated API accepts numeric Roblox IDs for player
+operations, so unresolved records cannot be listed or modified through those
+owner-scoped routes until manually mapped.

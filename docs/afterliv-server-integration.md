@@ -36,8 +36,8 @@ Roblox documents the Secret type and `HttpService:GetSecret()` at
    argument. The server script uses only `tostring(player.UserId)`.
 3. The server-side module adds `Authorization: Bearer <secret>` and
    `X-Afterliv-Player-Id: <Player.UserId>` to private API requests.
-4. The catalog API checks that any body/query `userId`, if supplied, matches
-   the header, then scopes database operations to that player.
+4. The API checks that any body/query `userId`, if supplied, matches the header,
+   then scopes operations on the JSON file to that player.
 5. The example sends the result only to that same player with `FireClient`.
 
 The API's shared bearer token authenticates the AFTERLIV server, not an

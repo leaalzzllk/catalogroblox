@@ -122,7 +122,7 @@ async function startServer() {
       try {
         await skinService.close();
       } catch (closeError) {
-        console.error('Falha ao encerrar o pool do banco de dados.');
+        console.error('Falha ao encerrar o armazenamento local.');
         process.exitCode = 1;
       }
     });
@@ -139,7 +139,7 @@ if (require.main === module) {
     try {
       await skinService.close();
     } catch (closeError) {
-      console.error('[startup] Could not close the storage connection pool.');
+      console.error('[startup] Could not close the local storage.');
     }
     process.exitCode = 1;
   });

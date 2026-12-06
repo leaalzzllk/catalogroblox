@@ -78,11 +78,12 @@ Configure `npm ci --omit=dev`, `npm start` e o health check `/health`. O Render
 injeta `PORT`; `ADMIN_API_TOKEN` deve ser cadastrado como segredo no Dashboard
 para habilitar o painel administrativo.
 
-O cache e as métricas são locais ao processo, e `data/skins.json` usa o
-filesystem local apenas em desenvolvimento. Em produção, configure PostgreSQL
-com `DATABASE_URL`; veja [DEPLOYMENT.md](./DEPLOYMENT.md#postgresql-para-skins-e-outfits)
-para migração, autenticação do AFTERLIV, backup e limites. Cache e métricas
-continuam locais por instância.
+O cache, as métricas e `data/skins.json` são locais ao processo/instância. A API
+usa o arquivo JSON em todos os ambientes e não requer banco de dados. No Render,
+o filesystem comum é efêmero: skins e outfits gravados podem ser perdidos em
+reinícios, substituições de instância ou novos deploys. Veja
+[DEPLOYMENT.md](./DEPLOYMENT.md#armazenamento-json-de-skins-e-outfits) para os
+limites e o procedimento de backup/restauração.
 
 ## Estrutura do projeto
 
@@ -268,20 +269,16 @@ Variáveis opcionais:
 | `MAX_CATALOG_PAGES` | `10` | Teto de páginas agregadas em `/catalog/pages` e `/catalog/all` |
 | `METRICS_MAX_SAMPLES` | `5000` | Máximo de requisições mantidas para percentis e agregações do painel |
 
-Execute `npm test` para rodar os testes automatizados, incluindo os testes PostgreSQL locais e os smoke tests das rotas.
-
-Os testes PostgreSQL usam PGlite local e não provisionam um banco Render. Para
-criar o schema e migrar os dados manualmente, use `node src/db/migrate.js`,
-`node src/db/check.js` e `node src/db/importLegacyJson.js`. A exportação de
-compatibilidade `node src/db/exportLegacyJson.js caminho\para\skins-export.json`
-nunca sobrescreve um arquivo existente.
+Execute `npm test` para rodar os testes automatizados e os smoke tests das rotas.
 
 ### Persistência de skins e outfits
 
-- Em desenvolvimento, os endpoints de catálogo de skins continuam usando
-  `data/skins.json`.
-- Em produção, PostgreSQL é obrigatório. O startup falha se `DATABASE_URL` ou
-  as migrações estiverem ausentes; não há fallback para armazenamento efêmero.
+- Em todos os ambientes, os endpoints de skins/outfits usam `data/skins.json`
+  ou o caminho definido por `SKIN_DATA_FILE`.
+- Nenhum banco de dados ou migração é necessário para iniciar a API.
+- O filesystem padrão do Render não é persistente. Alterações feitas no arquivo
+  durante a execução podem desaparecer quando a instância reinicia ou recebe um
+  novo deploy. Não use este modo se precisar de persistência garantida.
 - As rotas que leem ou alteram dados de jogador exigem `AFTERLIV_API_TOKEN` no
   cabeçalho Bearer e `X-Afterliv-Player-Id`. O token é exclusivo do backend do
   AFTERLIV; não o inclua no jogo/cliente. As leituras públicas de outfit por

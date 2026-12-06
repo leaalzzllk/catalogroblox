@@ -30,11 +30,8 @@ repositório, em arquivos `.env` commitados ou em logs.
 |---|---:|---|
 | `NODE_ENV` | Sim | `production` |
 | `ADMIN_API_TOKEN` | Para habilitar o painel | Gere um segredo aleatório forte (pelo menos 32 bytes) e cadastre como variável secreta. Tokens menores deixam o painel desabilitado. |
-| `DATABASE_URL` | Sim para PostgreSQL | Cadastre a **Internal Database URL** do Render Postgres como segredo. Sem ela, o serviço em produção falha ao iniciar; não usa o arquivo local como fallback. |
 | `AFTERLIV_API_TOKEN` | Sim para operacoes de jogador | Segredo aleatorio de pelo menos 32 bytes, compartilhado somente entre a API e o backend confiavel do AFTERLIV. Nunca coloque no cliente Roblox. |
-| `DATABASE_POOL_MAX` | Não | Máximo de conexões por instância; padrão `10`, máximo `50`. Ajuste ao plano do banco e ao número de instâncias. |
-| `DATABASE_CONNECTION_TIMEOUT_MS` | Não | Timeout de conexão; padrão `5000` ms, máximo `120000`. |
-| `DATABASE_IDLE_TIMEOUT_MS` | Não | Timeout de conexões ociosas; padrão `10000` ms, máximo `120000`. |
+| `SKIN_DATA_FILE` | Não | Caminho alternativo para o arquivo JSON; por padrão `data/skins.json`. No Render, o filesystem comum é efêmero. |
 | `PORT` | Não configurar manualmente | Injetada pelo Render. |
 | `CACHE_TTL_SECONDS` | Não | Opcional; padrão definido pela aplicação. |
 | `THUMBNAIL_CACHE_TTL_SECONDS` | Não | Opcional; padrão definido pela aplicação. |
@@ -49,58 +46,33 @@ repositório, em arquivos `.env` commitados ou em logs.
 | `MAX_CATALOG_PAGES` | Não | Opcional; limita páginas agregadas por chamada. |
 | `METRICS_MAX_SAMPLES` | Não | Opcional; limite de amostras locais em memória. |
 
-O Render injeta `PORT`. `DATABASE_URL` e `AFTERLIV_API_TOKEN` são necessários
-para persistência e rotas de jogador em produção; `ADMIN_API_TOKEN` é necessário
-para habilitar o painel e a criação administrativa de skins. Cadastre cada
-segredo diretamente no Dashboard e rotacione-o caso seja exposto. O painel
-`/admin` e `/admin/metrics` exige `Authorization: Bearer <ADMIN_API_TOKEN>` e
-deve ser validado apenas por um operador autorizado.
+O Render injeta `PORT`. Não é necessário configurar banco de dados. `AFTERLIV_API_TOKEN`
+é necessário para as rotas privadas de jogador; `ADMIN_API_TOKEN` habilita o
+painel e a criação administrativa de skins. Cadastre esses tokens diretamente
+no Dashboard e rotacione-os caso sejam expostos. O painel `/admin` e
+`/admin/metrics` exige `Authorization: Bearer <ADMIN_API_TOKEN>` e deve ser
+validado apenas por um operador autorizado.
+Se `DATABASE_URL` ainda estiver configurada no serviço, remova-a; a aplicação
+não usa mais essa variável.
 
-### PostgreSQL para skins e outfits
+### Armazenamento JSON de skins e outfits
 
-O armazenamento JSON continua disponível apenas em desenvolvimento local.
-Quando `NODE_ENV=production`, a aplicação exige `DATABASE_URL` e um schema
-migrado; não inicia com um fallback efêmero. O projeto não cria banco, não
-executa migrações no startup e não faz deploy automaticamente.
+Em todos os ambientes, a API lê e grava skins, claims, compras, estado de avatar
+e outfits em `data/skins.json`. Defina `SKIN_DATA_FILE` apenas se precisar usar
+outro caminho. Nenhuma variável `DATABASE_URL`, banco, schema ou migração é
+necessária para iniciar o serviço.
 
-O schema versão 1 contém:
+O filesystem comum do Render é efêmero. As alterações feitas durante a execução
+podem desaparecer quando o serviço reinicia, é substituído ou recebe um novo
+deploy; o arquivo incluído no repositório volta a ser a versão inicial do
+deploy. O armazenamento também é local a cada instância. Mantenha uma única
+instância/processo e não use este modo se precisar de persistência garantida.
 
-- `players`: `roblox_user_id` (chave primária), `created_at`, `updated_at` e
-  estado JSONB para claims, compras e estado de avatar.
-- `skins`: `code` (chave primária), `name`, registro JSONB completo e índice
-  compatível com a ordenação por data de criação.
-- `outfits`: ID, proprietário com chave estrangeira para `players`, nome,
-  `share_code` único, lista JSONB de itens/favoritos, campos extras preservados e
-  timestamps. Há índice por proprietário e data de criação.
-
-1. Antes de importar, mantenha uma cópia externa de `data/skins.json`. O arquivo
-   original não é modificado nem removido pela migração.
-   Consulte também [o relatório dos dois IDs legados não numéricos](docs/legacy-player-id-mapping.md).
-   O importador os preserva como texto, mas as rotas privadas aceitam IDs Roblox
-   numéricos; não faça mapeamento automático nem invente proprietários.
-2. No Render Dashboard, use **New > PostgreSQL**. Escolha a mesma região do Web
-   Service e confira plano, armazenamento e limites antes de confirmar a criação.
-3. Na página do banco, copie a **Internal Database URL**. No Web Service, adicione
-   `DATABASE_URL` como segredo; não use a URL externa entre serviços na mesma
-   região.
-4. Configure `NODE_ENV=production` e `AFTERLIV_API_TOKEN` como segredo no
-   Dashboard. Gere o token fora do repositório, com pelo menos 32 bytes.
-5. Execute `node src/db/migrate.js` uma vez antes do deploy da versão que usa o
-   banco. Para a primeira migração, execute `node src/db/importLegacyJson.js`
-   usando uma conexão segura com o banco; para importar outro arquivo, use
-   `node src/db/importLegacyJson.js caminho\para\backup.json`. O importador retorna um
-   relatório com registros inseridos, ignorados e falhas por coleção. Pode ser
-   repetido sem duplicar registros. Não sobrescreve nem apaga o JSON de origem.
-   A URL interna só funciona a partir de serviços Render na mesma região; para
-   executar os comandos em outra máquina, use uma conexão externa protegida ou
-   execute-os num ambiente privado que tenha acesso ao banco.
-6. Execute `node src/db/check.js` e valide a conexão e a versão do schema. O serviço
-   também executa essa verificação no startup; `/health` retorna HTTP 503 se o
-   PostgreSQL estiver indisponível.
-7. Cadastre a URL do banco e o token apenas como variáveis secretas. A aplicação
-   não registra os valores dessas variáveis. A pool é limitada por instância;
-   dimensione `DATABASE_POOL_MAX` considerando o máximo de réplicas e o limite
-   de conexões do plano.
+Faça uma cópia segura de `data/skins.json` antes de alterar os dados originais.
+O arquivo não deve conter segredos. Para restaurar em desenvolvimento, pare o
+serviço e substitua o arquivo pelo backup validado antes de iniciar novamente.
+O Render não oferece persistência desses arquivos no filesystem comum; não há
+backup automático das alterações em runtime.
 
 #### Autenticação e compatibilidade AFTERLIV
 
@@ -116,69 +88,29 @@ de outfit verificam o proprietário. `POST /skins` requer `ADMIN_API_TOKEN`.
 
 #### Backup, recuperação e rollback
 
-- Antes da primeira migração, copie `data/skins.json` para fora do repositório e
-  preserve essa cópia. O importador não a remove.
-- Para recuperação PostgreSQL, use o backup/PITR do provedor ou uma exportação
-  `pg_dump` protegida. Restaure primeiro em um banco novo e vazio; valide
-  `node src/db/check.js` e os registros antes de mudar `DATABASE_URL`. Não use
-  opções de restore que apaguem tabelas existentes sem um plano aprovado.
-- Para reconstruir um banco vazio a partir do snapshot JSON, faça backup da
-  cópia e execute, nessa ordem, `node src/db/migrate.js`,
-  `node src/db/importLegacyJson.js "C:\caminho\seguro\skins.json"` e
-  `node src/db/check.js`, com `DATABASE_URL` apontando somente para o destino
-  aprovado. O importador não altera o arquivo de origem. IDs legados não
-  numéricos continuam pendentes de mapeamento manual.
-- Só depois de validar o destino, altere `DATABASE_URL` para apontar a aplicação
-  ao banco restaurado. Mantenha o banco antigo e o snapshot até confirmar a
-  recuperação e o funcionamento das rotas.
-- Para um artefato JSON de recuperação/compatibilidade, execute
-  `node src/db/exportLegacyJson.js caminho\para\skins-export.json`. O comando exige um
-  destino novo e não sobrescreve arquivos. Ele exporta skins, compras, claims,
-  avatar state e outfits.
-- Faça rollback do código para uma versão compatível com PostgreSQL e mantenha
-  a conexão com o mesmo banco. A versão anterior que usa apenas JSON não lê as
-  alterações gravadas no PostgreSQL; não aponte o serviço de volta para o
-  filesystem efêmero. Se for necessário restaurar o banco, use um novo banco
-  vazio ou o procedimento de recuperação do Render, valide os dados e só então
-  altere a variável `DATABASE_URL`.
+- Mantenha uma cópia externa e protegida de `data/skins.json` antes de editar
+  registros. O serviço não cria backup automático das alterações em runtime.
+- Para restaurar localmente, pare o servidor, valide o backup, substitua o JSON
+  e reinicie. Não substitua o arquivo por um backup não verificado.
+- No Render, arquivos gravados no filesystem comum não sobrevivem de forma
+  garantida a reinícios ou deploys. Um rollback de código também não recupera
+  mudanças que só existiam na instância efêmera.
 
 #### Custos e limites
 
-Nenhum banco foi criado nesta implementação e nenhum custo foi iniciado. Os
-testes locais usam PGlite e não provisionam infraestrutura. Comparação
-consultada em 2026-12-06; preços e limites mudam, então confirme no painel do
-provedor antes de provisionar:
-
-| Provedor | Opção/custo consultado | Persistência, backups e recuperação | Limites/observações |
-|---|---|---|---|
-| Render PostgreSQL | Free: US$ 0; planos pagos listados a partir de US$ 6/mês, armazenamento à parte. | Free expira após 30 dias e não tem backup gerenciado. Planos pagos oferecem backups e recuperação conforme plano; mesma região permite usar URL interna entre o serviço e o banco. | Free listado com 1 GB e 100 conexões; não recomendado para produção. Paid é a integração operacional mais simples se a API também estiver no Render. |
-| Neon | Free permanente: US$ 0, até 1 GB e 100 CU-hours por projeto; Launch é por uso (a página consultada estima cerca de US$ 15/mês para banco pequeno). | Free mantém janela de histórico curta (6 horas) e um snapshot manual; Launch lista 7 dias de histórico. Restore instantâneo/snapshots adicionais podem ter cobrança separada. | Scale-to-zero no Free pode adicionar latência após inatividade. Limites de compute/armazenamento; confirme conexão, SSL e preço estimado no painel. |
-| Supabase | Free: US$ 0; Pro a partir de US$ 25/mês. | Free pausa após uma semana sem atividade e não oferece backups automáticos. Pro inclui backup diário com retenção de 7 dias; PITR é adicional. | Banco Free limitado a 500 MB; Pro inclui armazenamento de banco conforme plano. Compute e conexões variam conforme o projeto/plano. |
-
-Fontes oficiais: [Render pricing](https://render.com/pricing#postgresql),
-[Render Free Postgres](https://render.com/docs/free#free-postgres) e
-[backups Render](https://render.com/docs/postgresql-backups);
-[Neon pricing](https://neon.com/pricing) e
-[Neon backups](https://neon.com/docs/manage/backups);
-[Supabase pricing](https://supabase.com/pricing) e
-[Supabase backups](https://supabase.com/docs/guides/platform/backups).
-
-**Escolha pendente:** Render pago oferece a configuração mais direta para um
-Web Service no Render e conectividade privada na mesma região. Neon Free pode
-servir para avaliação, mas não equivale a uma configuração com recuperação
-robusta. Supabase Pro oferece backups gerenciados, com custo inicial maior.
-Nenhuma opção foi escolhida ou criada. A pool padrão da aplicação abre até 10
-conexões por instância; dimensione-a considerando o limite total do plano e o
-número máximo de instâncias.
+Nenhum serviço de banco de dados é usado ou necessário. O JSON usa o espaço de
+disco do serviço Render, sujeito aos limites do plano, mas esse filesystem é
+efêmero e não substitui armazenamento persistente nem backup.
 
 ### Limitações de armazenamento e múltiplas instâncias
 
 - O cache, a fila, o circuit breaker e as métricas são locais ao processo. Duas
   instâncias não compartilham cache, limites ou histórico; cada instância pode
   realizar sua própria chamada ao Roblox para a mesma consulta.
-- PostgreSQL compartilha as skins/outfits entre instâncias; cache e métricas
-  ainda não são compartilhados.
-- O projeto ainda não configura Redis nem armazenamento distribuído.
+- O arquivo JSON também é local à instância e não é compartilhado. Não escale
+  horizontalmente: jogadores podem receber estados diferentes conforme a
+  instância que atende cada requisição.
+- O projeto não configura Redis, disco persistente nem armazenamento distribuído.
 
 ### Checklist antes de autorizar o primeiro deploy
 
@@ -187,12 +119,12 @@ número máximo de instâncias.
 - Confirmar branch/commit, comandos de build e start, região e versão do Node.
 - Cadastrar `NODE_ENV=production` e, se necessário, o segredo
   `ADMIN_API_TOKEN` diretamente no Render.
-- Cadastrar `DATABASE_URL` e `AFTERLIV_API_TOKEN` como segredos; atualizar o
-  backend AFTERLIV para chamar as rotas privadas com os cabeçalhos requeridos.
+- Cadastrar `AFTERLIV_API_TOKEN` como segredo; atualizar o backend AFTERLIV
+  para chamar as rotas privadas com os cabeçalhos requeridos.
   Consulte [a integração server-side Roblox](docs/afterliv-server-integration.md)
   e os exemplos em [examples/roblox](examples/roblox).
-- Criar/configurar o PostgreSQL, executar `node src/db/migrate.js`, importar o JSON e guardar
-  o relatório/backup antes do deploy.
+- Aceitar a limitação de persistência do filesystem comum ou não usar este modo
+  para dados de jogadores que precisem sobreviver a reinícios/deploys.
 - Executar `npm test` e os smoke tests locais antes de habilitar Auto-Deploy.
 - Após a autorização, validar `/health`, as rotas legadas usadas pelo jogo,
   autenticação do painel, logs e disponibilidade do upstream.
@@ -203,8 +135,8 @@ número máximo de instâncias.
 2. Se a validação pós-deploy falhar, abra **Deploys**, escolha o último deploy
    bem-sucedido e use **Rollback**.
 3. Verifique a saúde do serviço e repita os smoke tests das rotas legadas.
-4. Confirme `DATABASE_URL` e a disponibilidade dos dados persistidos no
-   PostgreSQL; rollback de código não reverte os dados do banco.
+4. Lembre que o filesystem comum do Render é efêmero; rollback de código não
+   recupera alterações JSON que já desapareceram da instância.
 5. O rollback iniciado pelo Dashboard desativa Auto-Deploy; reative-o somente
    depois de revisar o branch e o próximo deploy planejado.
 
